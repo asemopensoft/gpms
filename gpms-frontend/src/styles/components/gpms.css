@@ -1,0 +1,100 @@
+/*
+ * GPMS — Global Color & Theme Safety Layer
+ * Ensures all GPMS page cards and containers inherit Vuetify theme colors correctly.
+ * Never hardcode hex values here — always use CSS custom properties.
+ */
+
+/* ─────────────────────────────────────────────────────────
+   Card backgrounds: rely on Vuetify surface tokens
+   ───────────────────────────────────────────────────────── */
+.criterion-card,
+.portfolio-card,
+.phase-card,
+.step-card,
+.dashboard-card,
+.gpms-card {
+  background-color: rgb(var(--v-theme-surface)) !important;
+  color: rgba(var(--v-theme-on-surface), 0.87) !important;
+  transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+}
+
+.criterion-card:hover,
+.portfolio-card:hover,
+.phase-card:hover,
+.step-card:hover,
+.dashboard-card:hover,
+.gpms-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.12) !important;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Inner surface-variant panels inside cards
+   ───────────────────────────────────────────────────────── */
+.gpms-inner-panel {
+  background-color: rgb(var(--v-theme-surface-variant)) !important;
+  color: rgba(var(--v-theme-on-surface-variant), 0.9) !important;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Vuetify bg-surface-variant utility — ensure it works in all themes
+   ───────────────────────────────────────────────────────── */
+.bg-surface-variant {
+  background-color: rgb(var(--v-theme-surface-variant)) !important;
+  color: rgba(var(--v-theme-on-surface-variant), 0.9);
+}
+
+/* ─────────────────────────────────────────────────────────
+   GPMS page wrapper
+   ───────────────────────────────────────────────────────── */
+.evaluation-criteria-rubric,
+.yearly-roadmap-view,
+.academic-journey-stepper,
+.executed-projects-view,
+.student-ideas-workspace,
+.student-portal-hub,
+.audit-log-stream,
+.gpms-dashboard-view {
+  color: rgba(var(--v-theme-on-surface), 0.87);
+}
+
+/* ─────────────────────────────────────────────────────────
+   Code / JSON boxes in AuditLog
+   ───────────────────────────────────────────────────────── */
+.json-box {
+  background-color: rgb(var(--v-theme-surface-variant)) !important;
+  color: rgba(var(--v-theme-on-surface-variant), 0.9) !important;
+  font-family: 'Courier New', monospace;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Error pre-blocks
+   ───────────────────────────────────────────────────────── */
+pre.bg-error-lighten {
+  background-color: rgb(var(--v-theme-error-lighten)) !important;
+  color: rgb(var(--v-theme-error)) !important;
+}
+
+/* ─────────────────────────────────────────────────────────
+   GPMS page header component
+   ───────────────────────────────────────────────────────── */
+.gpms-page-header {
+  background: rgb(var(--v-theme-surface)) !important;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Timeline line color in AcademicJourney
+   ───────────────────────────────────────────────────────── */
+.timeline-container .v-timeline--vertical .v-timeline__line {
+  background-color: rgb(var(--v-theme-surface-variant)) !important;
+}
+
+/* ─────────────────────────────────────────────────────────
+   font-mono utility (used in GPMS pages)
+   ───────────────────────────────────────────────────────── */
+.font-mono {
+  font-family: 'Courier New', Courier, monospace !important;
+}
+

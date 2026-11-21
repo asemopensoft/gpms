@@ -1,0 +1,194 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: GPMS 1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-21 19:50+0300\n"
+"PO-Revision-Date: 2026-11-21 19:50+0300\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "المدير العام للنظام"
+msgstr "System Administrator"
+
+msgid "مسؤول الوزارة / الإدارة المركزية"
+msgstr "Ministry / Central Admin"
+
+msgid "مدخل البيانات"
+msgstr "Data Entry"
+
+msgid "مسؤول الجامعة"
+msgstr "University Admin"
+
+msgid "رئيس القسم"
+msgstr "Department Chair"
+
+msgid "المشرف الأكاديمي"
+msgstr "Academic Supervisor"
+
+msgid "الطالب"
+msgstr "Student"
+
+msgid "الزائر"
+msgstr "Visitor"
+
+msgid "قيد التشكيل"
+msgstr "Forming"
+
+msgid "بانتظار تحديد القسم"
+msgstr "Pending Section Assignment"
+
+msgid "بانتظار الاعتماد"
+msgstr "Pending Approval"
+
+msgid "معتمد"
+msgstr "Approved"
+
+msgid "قيد التنفيذ"
+msgstr "In Progress"
+
+msgid "مكتمل"
+msgstr "Completed"
+
+msgid "مؤرشف"
+msgstr "Archived"
+
+msgid "مرفوض"
+msgstr "Rejected"
+
+msgid "عضو نشط"
+msgstr "Active Member"
+
+msgid "منسحب"
+msgstr "Withdrawn"
+
+msgid "مُزال"
+msgstr "Removed"
+
+msgid "بانتظار القبول"
+msgstr "Pending Acceptance"
+
+msgid "لم يُقدَّم بعد"
+msgstr "Not Submitted"
+
+msgid "بانتظار اعتماد الفريق"
+msgstr "Waiting Team Approval"
+
+msgid "بانتظار مراجعة المشرف"
+msgstr "Pending Supervisor Review"
+
+msgid "مطلوب تعديلات"
+msgstr "Changes Requested"
+
+msgid "بانتظار قرار رئيس القسم"
+msgstr "Pending Chair Decision"
+
+msgid "معتمد نهائياً"
+msgstr "Final Approved"
+
+msgid "مرفوض نهائياً"
+msgstr "Final Rejected"
+
+msgid "موقوف لرفض الفريق"
+msgstr "Blocked (Team Rejected)"
+
+msgid "بانتظار المراجعة"
+msgstr "Pending Review"
+
+msgid "مقبول"
+msgstr "Approved"
+
+msgid "ملغى"
+msgstr "Cancelled"
+
+msgid "منتهي الصلاحية"
+msgstr "Expired"
+
+msgid "مسودة"
+msgstr "Draft"
+
+msgid "بانتظار المراجعة المركزية"
+msgstr "Pending Central Review"
+
+msgid "معتمد للنشر"
+msgstr "Approved for Publishing"
+
+msgid "منشور"
+msgstr "Published"
+
+msgid "معتمد ومُفعّل"
+msgstr "Approved & Active"
+
+msgid "نشط"
+msgstr "Active"
+
+msgid "موقوف"
+msgstr "Suspended"
+
+msgid "موافقة"
+msgstr "Approved"
+
+msgid "رفض"
+msgstr "Rejected"
+
+msgid "طلب تعديل"
+msgstr "Changes Requested"
+
+msgid "تصعيد"
+msgstr "Escalated"
+
+msgid "قيد الدراسة"
+msgstr "Under Review"
+
+msgid "مقبولة"
+msgstr "Approved"
+
+msgid "مرفوضة"
+msgstr "Rejected"
+
+msgid "تحولت إلى مسودة مشروع"
+msgstr "Converted to Project Draft"
+
+msgid "لم يبدأ"
+msgstr "Not Started"
+
+msgid "جارٍ التنفيذ"
+msgstr "In Progress"
+
+msgid "متأخر"
+msgstr "Delayed"
+
+msgid "معتمد من المشرف"
+msgstr "Approved by Supervisor"
+
+msgid "مطلوب استكمال/تعديل"
+msgstr "Completion / Edits Requested"
+
+msgid "وثيقة"
+msgstr "Document"
+
+msgid "فيديو"
+msgstr "Video"
+
+msgid "رابط خارجي"
+msgstr "External Link"
+
+msgid "صورة"
+msgstr "Image"
+
+msgid "كود مصدري"
+msgstr "Source Code"
+
+msgid "عرض تقديمي"
+msgstr "Presentation"
+
+msgid "أخرى"
+msgstr "Other"
+
+msgid "بانتظار التعيين"
+msgstr "Pending Assignment"
+
+msgid "غير محدد"
+msgstr "Unspecified"

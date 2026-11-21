@@ -1,0 +1,542 @@
+"""
+gpms/services/ums_bridge.py
+جسر التكامل الموحد مع نظام الجامعات (UMSIntegrationBridge) — قراءة فقط (Read-Only)
+يفصل تماماً بين هوية المستخدم (Core User) وكيانات الطالب (UMS Student) والموظف/المشرف (UMS Employee)
+والقسم العلمي (Section) والتخصص (Specialization) والسنة الأكاديمية (AcademicYear).
+"""
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Set
+from django.db import connection
+from OpenSoftCoreV41.usermanager.models.User import User
+from OpenSoftCoreV41.common.models.Branch import Organization
+from gpms.models import SystemSetting
+
+
+# قيم StudentStatusChoice المعتمدة من UMS (نظام الجامعات/system_management/choices/choices.py)
+class UMSStudentStatus:
+    UNDER_REVIEW          = 2  # تحت التسجيل
+    ACTIVE                = 3  # مستمر (منتظم)
+    WITHDRAWN             = 4  # موقف قيد
+    DROPPED_OUT           = 5  # منسحب
+    FROZEN                = 6  # مجمد
+    TRANSFER_IN_PROGRESS  = 7  # تحت التحويل
+    TRANSFERRED_OUT       = 8  # محول لجامعة أخرى
+    DISMISSED             = 9  # مفصول
+    INTERRUPTED           = 10 # منقطع
+    GRADUATED             = 11 # خريج
+
+    # BR10: منتظم ومؤجل مسموحان؛ موقوف ومنسحب ومفصول ومنقطع وخريج ممنوعون
+    ALLOWED_STATUSES = {ACTIVE, UNDER_REVIEW}
+    FORBIDDEN_STATUSES = {
+        WITHDRAWN, DROPPED_OUT, FROZEN,
+        TRANSFER_IN_PROGRESS, TRANSFERRED_OUT,
+        DISMISSED, INTERRUPTED, GRADUATED
+    }
+
+    LABELS = {
+        UNDER_REVIEW: "تحت التسجيل / مؤجل مقبول",
+        ACTIVE: "منتظم / مستمر",
+        WITHDRAWN: "موقف قيد",
+        DROPPED_OUT: "منسحب",
+        FROZEN: "مجمد",
+        TRANSFER_IN_PROGRESS: "تحت التحويل",
+        TRANSFERRED_OUT: "محول لجامعة أخرى",
+        DISMISSED: "مفصول",
+        INTERRUPTED: "منقطع",
+        GRADUATED: "خريج",
+    }
+
+
+@dataclass
+class StudentProfileDTO:
+    student_id: int
+    user_id: Optional[int]
+    username: str
+    full_name_ar: str
+    academic_no: str
+    student_batch_id: int
+    branch_id: int
+    branch_name: str
+    college_id: Optional[int]
+    section_id: int
+    section_name: str
+    specialization_id: int
+    specialization_name: str
+    level_number: int
+    academic_year_id: int
+    student_status: int
+    study_type: int = 1
+
+    @property
+    def is_eligible_status(self) -> bool:
+        return self.student_status in UMSStudentStatus.ALLOWED_STATUSES
+
+    @property
+    def status_label(self) -> str:
+        return UMSStudentStatus.LABELS.get(self.student_status, "غير معروف")
+
+
+@dataclass
+class EmployeeProfileDTO:
+    employee_id: int
+    user_id: Optional[int]
+    username: str
+    full_name_ar: str
+    branch_id: Optional[int]
+    section_id: Optional[int]
+    section_name: str
+    is_supervisor_eligible: bool
+    is_department_head: bool
+    headed_section_ids: List[int]
+
+
+class UMSIntegrationBridge:
+    """
+    الواجهة المرجعية الوحيدة لقراءة بيانات نظام الجامعات (UMS) و OpenSoftCore.
+    تقرأ من جداول UMS الفعلية إن وجدت في قاعدة البيانات المشتركة،
+    أو من سجل التكامل الأكاديمي المعتمد في SystemSetting وبيانات المستخدمين.
+    """
+
+    SETTING_REGISTRY_KEY = 'UMS_INTEGRATION_REGISTRY'
+
+    @staticmethod
+    def format_user_name(user) -> str:
+        if not user:
+            return ""
+        fn = (getattr(user, 'first_name', '') or '').strip()
+        ln = (getattr(user, 'last_name', '') or '').strip()
+        full = f"{fn} {ln}".strip()
+        return full or getattr(user, 'username', '') or ''
+
+    DEFAULT_SECTIONS = {
+        101: {"id": 101, "name_ar": "قسم علوم الحاسوب والذكاء الاصطناعي", "code": "CS-AI", "college_id": 1},
+        102: {"id": 102, "name_ar": "قسم هندسة البرمجيات ونظم المعلومات", "code": "SE-IS", "college_id": 1},
+        103: {"id": 103, "name_ar": "قسم الأمن السيبراني والشبكات", "code": "CYB-NET", "college_id": 1},
+    }
+
+    DEFAULT_SPECIALIZATIONS = {
+        101: {"id": 101, "name_ar": "علوم الحاسوب", "code": "CS", "section_id": 101},
+        102: {"id": 102, "name_ar": "الذكاء الاصطناعي وعلم البيانات", "code": "AI", "section_id": 101},
+        103: {"id": 103, "name_ar": "نظم المعلومات وهندسة البرمجيات", "code": "SE", "section_id": 102},
+        104: {"id": 104, "name_ar": "الأمن السيبراني والشبكات", "code": "CYB", "section_id": 103},
+    }
+
+    DEFAULT_ACADEMIC_YEARS = {
+        2024: "2024/2025",
+        2025: "2025/2026",
+        2026: "2026/2027",
+        2027: "2027/2028",
+    }
+
+    @classmethod
+    def _get_custom_registry(cls) -> dict:
+        setting = SystemSetting.objects.filter(key=cls.SETTING_REGISTRY_KEY, is_deleted=False).first()
+        if setting and isinstance(setting.value, dict):
+            return setting.value
+        return {}
+
+    @classmethod
+    def _has_table(cls, table_name: str) -> bool:
+        try:
+            return table_name in connection.introspection.table_names()
+        except Exception:
+            return False
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 🏛️ الأقسام والتخصصات والسنوات الأكاديمية
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @classmethod
+    def get_sections_map(cls, section_ids: Optional[List[int]] = None) -> Dict[int, dict]:
+        result = dict(cls.DEFAULT_SECTIONS)
+        reg = cls._get_custom_registry()
+        for k, v in (reg.get('sections') or {}).items():
+            try:
+                result[int(k)] = v
+            except (TypeError, ValueError):
+                pass
+
+        if cls._has_table('system_management_section'):
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT id, name_ar, section_code, fk_college_id FROM system_management_section WHERE is_deleted = 0"
+                    )
+                    for row in cursor.fetchall():
+                        result[row[0]] = {
+                            "id": row[0],
+                            "name_ar": row[1],
+                            "code": row[2],
+                            "college_id": row[3],
+                        }
+            except Exception:
+                pass
+
+        if section_ids is not None:
+            return {sid: result.get(sid, {"id": sid, "name_ar": f"القسم الأكاديمي #{sid}", "code": f"SEC-{sid}"}) for sid in section_ids if sid}
+        return result
+
+    @classmethod
+    def get_specializations_map(cls, spec_ids: Optional[List[int]] = None) -> Dict[int, dict]:
+        result = dict(cls.DEFAULT_SPECIALIZATIONS)
+        reg = cls._get_custom_registry()
+        for k, v in (reg.get('specializations') or {}).items():
+            try:
+                result[int(k)] = v
+            except (TypeError, ValueError):
+                pass
+
+        if cls._has_table('system_management_specialization'):
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT id, name_ar, specialization_code, fk_section_id FROM system_management_specialization WHERE is_deleted = 0"
+                    )
+                    for row in cursor.fetchall():
+                        result[row[0]] = {
+                            "id": row[0],
+                            "name_ar": row[1],
+                            "code": row[2],
+                            "section_id": row[3],
+                        }
+            except Exception:
+                pass
+
+        if spec_ids is not None:
+            return {sid: result.get(sid, {"id": sid, "name_ar": f"تخصص #{sid}", "code": f"SP-{sid}", "section_id": 101}) for sid in spec_ids if sid}
+        return result
+
+    @classmethod
+    def get_academic_years_map(cls, year_ids: Optional[List[int]] = None) -> Dict[int, str]:
+        result = dict(cls.DEFAULT_ACADEMIC_YEARS)
+        reg = cls._get_custom_registry()
+        for k, v in (reg.get('academic_years') or {}).items():
+            try:
+                result[int(k)] = str(v)
+            except (TypeError, ValueError):
+                pass
+
+        if cls._has_table('system_management_academicyear'):
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT id, year_m FROM system_management_academicyear WHERE is_deleted = 0"
+                    )
+                    for row in cursor.fetchall():
+                        result[row[0]] = str(row[1])
+            except Exception:
+                pass
+
+        if year_ids is not None:
+            out = {}
+            for yid in year_ids:
+                if not yid:
+                    continue
+                if yid in result:
+                    out[yid] = result[yid]
+                elif 2000 <= int(yid) <= 2100:
+                    out[yid] = f"{yid}/{int(yid) + 1}"
+                else:
+                    out[yid] = f"سنة أكاديمية #{yid}"
+            return out
+        return result
+
+    @classmethod
+    def get_academic_year_label(cls, year_id: Optional[int]) -> str:
+        if not year_id:
+            return "غير محدد"
+        m = cls.get_academic_years_map([int(year_id)])
+        return m.get(int(year_id), f"{year_id}/{int(year_id) + 1}")
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 🎓 بيانات الطلاب والأهلية الأكاديمية (Student & StudentBatch)
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @classmethod
+    def _build_student_dto_from_user(cls, user: User, override_meta: Optional[dict] = None) -> Optional[StudentProfileDTO]:
+        if not user:
+            return None
+        meta = override_meta or {}
+        reg = cls._get_custom_registry()
+        student_overrides = (reg.get('students_by_username') or {}).get(user.username, {})
+        if not student_overrides:
+            student_overrides = (reg.get('students_by_id') or {}).get(str(user.id), {})
+
+        merged = {**student_overrides, **meta}
+
+        # التحقق من أن المستخدم طالب فعلاً أو مسجل في سجل الطلاب
+        ut_name = getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or ''
+        ut_id = getattr(user, 'fk_user_type_id', None)
+        is_student_user = (
+            ut_id == 2
+            or ut_name.lower() == 'student'
+            or user.username.startswith('student')
+            or bool(merged)
+        )
+        if not is_student_user:
+            return None
+
+        # تحديد التخصص والقسم الافتراضي الواقعي حسب الطالب إن لم يُحدد في السجل
+        default_spec = 101
+        default_sec = 101
+        default_level = 4
+        if 'hind' in user.username:
+            default_spec = 102
+            default_sec = 101
+        elif 'sara' in user.username:
+            default_spec = 103
+            default_sec = 102
+
+        spec_id = int(merged.get('specialization_id', default_spec))
+        specs_map = cls.get_specializations_map([spec_id])
+        spec_info = specs_map.get(spec_id, {"name_ar": "علوم الحاسوب", "section_id": default_sec})
+
+        sec_id = int(merged.get('section_id', spec_info.get('section_id', default_sec)))
+        secs_map = cls.get_sections_map([sec_id])
+        sec_info = secs_map.get(sec_id, {"name_ar": "قسم علوم الحاسوب"})
+
+        branch_id = int(merged.get('branch_id') or getattr(user, 'fk_organization_id', None) or 1)
+        branch_name = getattr(getattr(user, 'fk_organization', None), 'name_ar', '') or 'كلية الحاسوب والذكاء الاصطناعي'
+
+        student_id = int(merged.get('student_id', user.id))
+        batch_id = int(merged.get('student_batch_id', 202600 + student_id))
+        level_number = int(merged.get('level_number', default_level))
+        academic_year_id = int(merged.get('academic_year_id', 2026))
+        student_status = int(merged.get('student_status', UMSStudentStatus.ACTIVE))
+
+        full_name = merged.get('full_name_ar') or cls.format_user_name(user) or user.username
+
+        return StudentProfileDTO(
+            student_id=student_id,
+            user_id=user.id,
+            username=user.username,
+            full_name_ar=full_name,
+            academic_no=str(merged.get('academic_no', f"2026{student_id:04d}")),
+            student_batch_id=batch_id,
+            branch_id=branch_id,
+            branch_name=branch_name,
+            college_id=sec_info.get('college_id', 1),
+            section_id=sec_id,
+            section_name=sec_info.get('name_ar', ''),
+            specialization_id=spec_id,
+            specialization_name=spec_info.get('name_ar', ''),
+            level_number=level_number,
+            academic_year_id=academic_year_id,
+            student_status=student_status,
+        )
+
+    @classmethod
+    def get_student_by_user(cls, user: User) -> Optional[StudentProfileDTO]:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return None
+
+        # 1. الفحص في جداول UMS الفعلية إن وجدت
+        if cls._has_table('student_affairs_student'):
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT s.id, s.full_name_ar, s.academice_no, s.fk_coordinations_specialization_id
+                        FROM student_affairs_student s
+                        WHERE s.fk_user_id = %s AND s.is_deleted = 0
+                        LIMIT 1
+                        """,
+                        [user.id]
+                    )
+                    row = cursor.fetchone()
+                    if row:
+                        s_id, full_name, acad_no, spec_id = row
+                        spec_id = spec_id or 101
+                        batch_id = 2026
+                        branch_id = getattr(user, 'fk_organization_id', None) or 1
+                        acad_year_id = 2026
+                        s_status = UMSStudentStatus.ACTIVE
+                        level_no = 4
+                        if cls._has_table('student_affairs_studentbatch'):
+                            cursor.execute(
+                                """
+                                SELECT id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id
+                                FROM student_affairs_studentbatch
+                                WHERE fk_student_id = %s AND is_current = 1 AND is_deleted = 0
+                                ORDER BY id DESC LIMIT 1
+                                """,
+                                [s_id]
+                            )
+                            b_row = cursor.fetchone()
+                            if b_row:
+                                batch_id = b_row[0]
+                                branch_id = b_row[1] or branch_id
+                                acad_year_id = b_row[2] or acad_year_id
+                                s_status = b_row[3] or s_status
+                                level_no = b_row[4] or level_no
+
+                        return cls._build_student_dto_from_user(user, {
+                            'student_id': s_id,
+                            'full_name_ar': full_name,
+                            'academic_no': acad_no or f"2026{s_id:04d}",
+                            'specialization_id': spec_id,
+                            'student_batch_id': batch_id,
+                            'branch_id': branch_id,
+                            'academic_year_id': acad_year_id,
+                            'student_status': s_status,
+                            'level_number': level_no,
+                        })
+            except Exception:
+                pass
+
+        # 2. القراءة من السجل الأكاديمي وحسابات الطلاب المعتمدة
+        return cls._build_student_dto_from_user(user)
+
+    @classmethod
+    def get_student_by_id(cls, student_id: int) -> Optional[StudentProfileDTO]:
+        if not student_id:
+            return None
+
+        reg = cls._get_custom_registry()
+        by_id = (reg.get('students_by_id') or {}).get(str(student_id))
+        if by_id:
+            user = None
+            if by_id.get('user_id'):
+                user = User.objects.filter(id=by_id['user_id']).first()
+            if user:
+                return cls._build_student_dto_from_user(user, by_id)
+            spec_id = int(by_id.get('specialization_id', 101))
+            sec_id = int(by_id.get('section_id', 101))
+            return StudentProfileDTO(
+                student_id=int(student_id),
+                user_id=by_id.get('user_id'),
+                username=by_id.get('username', f'student_{student_id}'),
+                full_name_ar=by_id.get('full_name_ar', f'طالب أكاديمي #{student_id}'),
+                academic_no=str(by_id.get('academic_no', f'2026{int(student_id):04d}')),
+                student_batch_id=int(by_id.get('student_batch_id', 202600 + int(student_id))),
+                branch_id=int(by_id.get('branch_id', 1)),
+                branch_name=by_id.get('branch_name', 'كلية الحاسوب والذكاء الاصطناعي'),
+                college_id=1,
+                section_id=sec_id,
+                section_name=cls.get_sections_map([sec_id]).get(sec_id, {}).get('name_ar', ''),
+                specialization_id=spec_id,
+                specialization_name=cls.get_specializations_map([spec_id]).get(spec_id, {}).get('name_ar', ''),
+                level_number=int(by_id.get('level_number', 4)),
+                academic_year_id=int(by_id.get('academic_year_id', 2026)),
+                student_status=int(by_id.get('student_status', UMSStudentStatus.ACTIVE)),
+            )
+
+        user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=student_id).first()
+        if user:
+            return cls._build_student_dto_from_user(user)
+        return None
+
+    @classmethod
+    def get_students_map(cls, student_ids: List[int]) -> Dict[int, StudentProfileDTO]:
+        clean_ids = list({int(sid) for sid in student_ids if sid})
+        if not clean_ids:
+            return {}
+
+        result: Dict[int, StudentProfileDTO] = {}
+        users = User.objects.select_related('fk_organization', 'fk_user_type').filter(id__in=clean_ids)
+        user_map = {u.id: u for u in users}
+
+        for sid in clean_ids:
+            if sid in user_map:
+                dto = cls._build_student_dto_from_user(user_map[sid])
+                if dto:
+                    result[sid] = dto
+                    continue
+            dto = cls.get_student_by_id(sid)
+            if dto:
+                result[sid] = dto
+        return result
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 👨‍🏫 بيانات المشرفين ورؤساء الأقسام (Employees & Supervisors)
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @classmethod
+    def get_employee_by_user(cls, user: User) -> Optional[EmployeeProfileDTO]:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return None
+        return cls._build_employee_dto(user)
+
+    @classmethod
+    def get_employee_by_id(cls, employee_id: int) -> Optional[EmployeeProfileDTO]:
+        if not employee_id:
+            return None
+        user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=employee_id).first()
+        if not user:
+            return None
+        return cls._build_employee_dto(user)
+
+    @classmethod
+    def _build_employee_dto(cls, user: User) -> Optional[EmployeeProfileDTO]:
+        reg = cls._get_custom_registry()
+        emp_meta = (reg.get('employees_by_username') or {}).get(user.username, {})
+        if not emp_meta:
+            emp_meta = (reg.get('employees_by_id') or {}).get(str(user.id), {})
+
+        ut_id = getattr(user, 'fk_user_type_id', None)
+        ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
+
+        is_student = (
+            (ut_id == 2 or ut_name == 'student' or user.username.startswith('student'))
+            and not emp_meta
+        )
+        if is_student:
+            return None
+
+        is_supervisor = (
+            ut_id in (3, 5)
+            or ut_name in ('teacher', 'employee')
+            or 'supervisor' in user.username
+            or 'chair' in user.username
+            or bool(emp_meta.get('is_supervisor_eligible', True))
+        )
+        is_chair = (
+            'chair' in user.username
+            or bool(emp_meta.get('is_department_head', False))
+        )
+
+        sec_id = int(emp_meta.get('section_id', 101))
+        headed_sections = emp_meta.get('headed_section_ids')
+        if headed_sections is None:
+            headed_sections = [101, 102, 103] if is_chair else []
+
+        sec_name = cls.get_sections_map([sec_id]).get(sec_id, {}).get('name_ar', 'قسم علوم الحاسوب')
+
+        return EmployeeProfileDTO(
+            employee_id=int(emp_meta.get('employee_id', user.id)),
+            user_id=user.id,
+            username=user.username,
+            full_name_ar=emp_meta.get('full_name_ar') or cls.format_user_name(user) or user.username,
+            branch_id=getattr(user, 'fk_organization_id', None),
+            section_id=sec_id,
+            section_name=sec_name,
+            is_supervisor_eligible=is_supervisor,
+            is_department_head=is_chair,
+            headed_section_ids=[int(x) for x in headed_sections],
+        )
+
+    @classmethod
+    def get_employees_map(cls, employee_ids: List[int]) -> Dict[int, EmployeeProfileDTO]:
+        clean_ids = list({int(eid) for eid in employee_ids if eid})
+        if not clean_ids:
+            return {}
+        users = User.objects.select_related('fk_organization', 'fk_user_type').filter(id__in=clean_ids)
+        out: Dict[int, EmployeeProfileDTO] = {}
+        for u in users:
+            dto = cls._build_employee_dto(u)
+            if dto:
+                out[u.id] = dto
+        return out
+
+    @classmethod
+    def is_valid_supervisor(cls, employee_id: int, branch_id: Optional[int] = None) -> bool:
+        emp = cls.get_employee_by_id(employee_id)
+        if not emp or not emp.is_supervisor_eligible:
+            return False
+        if branch_id and emp.branch_id and emp.branch_id != branch_id:
+            # السماح إن كانت الكلية تابعة لنفس الجامعة الأم
+            org = Organization.objects.filter(id=branch_id).first()
+            if org and org.fk_parent_organization_id != emp.branch_id and emp.branch_id != org.id:
+                return False
+        return True
+

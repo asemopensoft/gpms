@@ -1,0 +1,65 @@
+.DS_Store
+node_modules
+node_modules/
+/node_modules
+**/node_modules
+ 
+
+
+shared-project-v3
+shared-project-v3/
+/shared-project-v3
+
+# shared-project-v4
+# shared-project-v4/
+# /shared-project-v4
+# **/shared-project-v4
+
+shared-project-v5
+shared-project-v5/
+/shared-project-v5
+**/shared-project-v5
+
+.git-manager
+/.git-manager
+.git-manager/
+ 
+
+# components
+/dist
+
+# file
+
+ 
+# settings.js
+# vite.config.mjs
+
+
+
+
+# local env files
+.env.local
+.env.*.local
+.env.*
+
+# Log files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor directories and files
+.idea
+.vscode
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.rar
+*.zip
+
+node_modules
+
+
+thunder-tests

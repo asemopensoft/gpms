@@ -1,0 +1,97 @@
+/* =============================================================
+   GLOBAL LOADER SYSTEM — Single Source of Truth
+   =============================================================
+   To change the loader animation across the ENTIRE app,
+   simply replace the CSS inside this file.
+   The .app-loader-spinner class is the only class the
+   AppLoader.vue component references.
+   ============================================================= */
+
+/* ── Base Spinner ─────────────────────────────────────────────── */
+.app-loader-spinner {
+  position: relative;
+  width: 2.5em;
+  height: 2.5em;
+  transform: rotate(165deg);
+}
+
+.app-loader-spinner::before,
+.app-loader-spinner::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 0.25em;
+  transform: translate(-50%, -50%);
+}
+
+.app-loader-spinner::before {
+  animation: appLoaderBefore 2s infinite;
+}
+
+.app-loader-spinner::after {
+  animation: appLoaderAfter 2s infinite;
+}
+
+/* ── Keyframes ────────────────────────────────────────────────── */
+@keyframes appLoaderBefore {
+  0% {
+    width: 0.5em;
+    box-shadow:
+      1em -0.5em rgba(225, 20, 98, 0.75),
+      -1em 0.5em rgba(111, 202, 220, 0.75);
+  }
+  35% {
+    width: 2.5em;
+    box-shadow:
+      0 -0.5em rgba(225, 20, 98, 0.75),
+      0 0.5em rgba(111, 202, 220, 0.75);
+  }
+  70% {
+    width: 0.5em;
+    box-shadow:
+      -1em -0.5em rgba(225, 20, 98, 0.75),
+      1em 0.5em rgba(111, 202, 220, 0.75);
+  }
+  100% {
+    box-shadow:
+      1em -0.5em rgba(225, 20, 98, 0.75),
+      -1em 0.5em rgba(111, 202, 220, 0.75);
+  }
+}
+
+@keyframes appLoaderAfter {
+  0% {
+    height: 0.5em;
+    box-shadow:
+      0.5em 1em rgba(61, 184, 143, 0.75),
+      -0.5em -1em rgba(233, 169, 32, 0.75);
+  }
+  35% {
+    height: 2.5em;
+    box-shadow:
+      0.5em 0 rgba(61, 184, 143, 0.75),
+      -0.5em 0 rgba(233, 169, 32, 0.75);
+  }
+  70% {
+    height: 0.5em;
+    box-shadow:
+      0.5em -1em rgba(61, 184, 143, 0.75),
+      -0.5em 1em rgba(233, 169, 32, 0.75);
+  }
+  100% {
+    box-shadow:
+      0.5em 1em rgba(61, 184, 143, 0.75),
+      -0.5em -1em rgba(233, 169, 32, 0.75);
+  }
+}
+
+/* ── Size Variants (controlled via font-size) ─────────────────── */
+.app-loader-spinner.app-loader--xs { font-size: 6px; }
+.app-loader-spinner.app-loader--sm { font-size: 10px; }
+.app-loader-spinner.app-loader--md { font-size: 14px; }
+.app-loader-spinner.app-loader--lg { font-size: 20px; }
+.app-loader-spinner.app-loader--xl { font-size: 28px; }

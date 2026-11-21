@@ -1,0 +1,30 @@
+"""
+gpms/services/__init__.py
+تصدير جميع خدمات منطق الأعمال المركزية في GPMS
+"""
+from .audit_service import AuditService
+from .settings_service import SettingsService
+from .ums_bridge import UMSIntegrationBridge, StudentProfileDTO, EmployeeProfileDTO, UMSStudentStatus
+from .eligibility_service import EligibilityService
+from .project_service import ProjectService
+from .team_service import TeamService
+from .proposal_service import ProposalService
+from .suggestion_service import SuggestionService
+from .execution_service import ExecutionService
+from .evaluation_service import EvaluationService
+
+__all__ = [
+    'AuditService',
+    'SettingsService',
+    'UMSIntegrationBridge',
+    'StudentProfileDTO',
+    'EmployeeProfileDTO',
+    'UMSStudentStatus',
+    'EligibilityService',
+    'ProjectService',
+    'TeamService',
+    'ProposalService',
+    'SuggestionService',
+    'ExecutionService',
+    'EvaluationService',
+]
