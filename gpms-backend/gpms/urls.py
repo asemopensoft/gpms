@@ -98,13 +98,15 @@ router.register(r'supervision-meeting', SupervisionMeetingMVS)
 from gpms.apis.notifications import GPMSNotificationMVS
 router.register(r'notification', GPMSNotificationMVS)
 
-# ═══ Dashboard, Reports & UMS Lookups ═══
+# ═══ Dashboard, Reports, Choices & UMS Lookups ═══
 from gpms.apis.dashboard import GPMSDashboardAPIView, UMSLookupsAPIView
 from gpms.apis.reports import GPMSReportsSummaryAPIView, GPMSReportsExportCSVAPIView
+from gpms.views.choices_api import GetChoicesAPIView
 
 urlpatterns = [
     path('dashboard/', GPMSDashboardAPIView.as_view(), name='gpms_dashboard'),
     path('ums-lookups/', UMSLookupsAPIView.as_view(), name='gpms_ums_lookups'),
+    path('choices/<str:choices>/', GetChoicesAPIView.as_view(), name='gpms_choices'),
     path('reports/summary/', GPMSReportsSummaryAPIView.as_view(), name='gpms_reports_summary'),
     path('reports/export-csv/', GPMSReportsExportCSVAPIView.as_view(), name='gpms_reports_export_csv'),
 ]

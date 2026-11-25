@@ -398,15 +398,29 @@ class UMSIntegrationBridge:
                         s_status = UMSStudentStatus.ACTIVE
                         level_no = 4
                         if cls._has_table('student_affairs_studentbatch'):
-                            cursor.execute(
-                                """
-                                SELECT id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id
-                                FROM student_affairs_studentbatch
-                                WHERE fk_student_id = %s AND is_current = 1 AND is_deleted = 0
-                                ORDER BY id DESC LIMIT 1
-                                """,
-                                [s_id]
-                            )
+                            has_level_tbl = cls._has_table('academic_affairs_level')
+                            if has_level_tbl:
+                                cursor.execute(
+                                    """
+                                    SELECT sb.id, sb.fk_branch_id, sb.fk_academic_year_id, sb.student_status,
+                                           COALESCE(l.level, sb.fk_current_level_id)
+                                    FROM student_affairs_studentbatch sb
+                                    LEFT JOIN academic_affairs_level l ON l.id = sb.fk_current_level_id
+                                    WHERE sb.fk_student_id = %s AND sb.is_current = 1 AND sb.is_deleted = 0
+                                    ORDER BY sb.id DESC LIMIT 1
+                                    """,
+                                    [s_id]
+                                )
+                            else:
+                                cursor.execute(
+                                    """
+                                    SELECT id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id
+                                    FROM student_affairs_studentbatch
+                                    WHERE fk_student_id = %s AND is_current = 1 AND is_deleted = 0
+                                    ORDER BY id DESC LIMIT 1
+                                    """,
+                                    [s_id]
+                                )
                             b_row = cursor.fetchone()
                             if b_row:
                                 batch_id = b_row[0]
@@ -433,9 +447,110 @@ class UMSIntegrationBridge:
         return cls._build_student_dto_from_user(user)
 
     @classmethod
+    def _fetch_ums_student_dto_by_id(cls, student_id: int) -> Optional[StudentProfileDTO]:
+        """قراءة سجل طالب حقيقي من student_affairs_student عند العمل داخل نظام الجامعة (student.id != user.id)."""
+        if not cls._has_table('student_affairs_student'):
+            return None
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT s.id, s.fk_user_id, s.full_name_ar, s.academice_no, s.fk_coordinations_specialization_id
+                    FROM student_affairs_student s
+                    WHERE s.id = %s AND s.is_deleted = 0
+                    LIMIT 1
+                    """,
+                    [int(student_id)],
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return None
+                s_id, fk_user_id, full_name, acad_no, spec_id = row
+                spec_id = spec_id or 101
+                user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=fk_user_id).first() if fk_user_id else None
+                from .settings_service import SettingsService
+                branch_id = getattr(user, 'fk_organization_id', None) or 1
+                default_year = SettingsService.get_current_academic_year_id(branch_id=branch_id)
+                batch_id = default_year
+                acad_year_id = default_year
+                s_status = UMSStudentStatus.ACTIVE
+                level_no = 4
+                if cls._has_table('student_affairs_studentbatch'):
+                    if cls._has_table('academic_affairs_level'):
+                        cursor.execute(
+                            """
+                            SELECT sb.id, sb.fk_branch_id, sb.fk_academic_year_id, sb.student_status,
+                                   COALESCE(l.level, sb.fk_current_level_id)
+                            FROM student_affairs_studentbatch sb
+                            LEFT JOIN academic_affairs_level l ON l.id = sb.fk_current_level_id
+                            WHERE sb.fk_student_id = %s AND sb.is_current = 1 AND sb.is_deleted = 0
+                            ORDER BY sb.id DESC LIMIT 1
+                            """,
+                            [s_id],
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            SELECT id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id
+                            FROM student_affairs_studentbatch
+                            WHERE fk_student_id = %s AND is_current = 1 AND is_deleted = 0
+                            ORDER BY id DESC LIMIT 1
+                            """,
+                            [s_id],
+                        )
+                    b_row = cursor.fetchone()
+                    if b_row:
+                        batch_id = b_row[0]
+                        branch_id = b_row[1] or branch_id
+                        acad_year_id = b_row[2] or acad_year_id
+                        s_status = b_row[3] or s_status
+                        level_no = b_row[4] or level_no
+
+                overrides = {
+                    'student_id': s_id,
+                    'full_name_ar': full_name,
+                    'academic_no': acad_no or f"{default_year}{s_id:04d}",
+                    'specialization_id': spec_id,
+                    'student_batch_id': batch_id,
+                    'branch_id': branch_id,
+                    'academic_year_id': acad_year_id,
+                    'student_status': s_status,
+                    'level_number': level_no,
+                }
+                if user:
+                    return cls._build_student_dto_from_user(user, overrides)
+                specs = cls.get_specializations_map([spec_id])
+                sec_id = specs.get(spec_id, {}).get('section_id', 101)
+                return StudentProfileDTO(
+                    student_id=int(s_id),
+                    user_id=fk_user_id,
+                    username=f'student_{s_id}',
+                    full_name_ar=full_name or f'طالب #{s_id}',
+                    academic_no=str(overrides['academic_no']),
+                    student_batch_id=int(batch_id),
+                    branch_id=int(branch_id),
+                    branch_name='الجامعة',
+                    college_id=int(branch_id),
+                    section_id=int(sec_id),
+                    section_name=cls.get_sections_map([sec_id]).get(sec_id, {}).get('name_ar', ''),
+                    specialization_id=int(spec_id),
+                    specialization_name=specs.get(spec_id, {}).get('name_ar', ''),
+                    level_number=int(level_no),
+                    academic_year_id=int(acad_year_id),
+                    student_status=int(s_status),
+                )
+        except Exception:
+            return None
+
+    @classmethod
     def get_student_by_id(cls, student_id: int) -> Optional[StudentProfileDTO]:
         if not student_id:
             return None
+
+        # 1. أولوية لجداول UMS الحقيقية عند العمل داخل نظام الجامعة (student.id != user.id)
+        ums_dto = cls._fetch_ums_student_dto_by_id(int(student_id))
+        if ums_dto:
+            return ums_dto
 
         reg = cls._get_custom_registry()
         by_id = (reg.get('students_by_id') or {}).get(str(student_id))
@@ -468,9 +583,11 @@ class UMSIntegrationBridge:
                 student_status=int(by_id.get('student_status', UMSStudentStatus.ACTIVE)),
             )
 
-        user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=student_id).first()
-        if user:
-            return cls._build_student_dto_from_user(user)
+        # Fallback مستقل (عند عدم وجود جدول student_affairs_student فقط)
+        if not cls._has_table('student_affairs_student'):
+            user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=student_id).first()
+            if user:
+                return cls._build_student_dto_from_user(user)
         return None
 
     @classmethod
@@ -480,6 +597,14 @@ class UMSIntegrationBridge:
             return {}
 
         result: Dict[int, StudentProfileDTO] = {}
+        # في بيئة UMS الحقيقية: قراءة مباشرة من student_affairs_student بدلاً من افتراض student_id == user_id
+        if cls._has_table('student_affairs_student'):
+            for sid in clean_ids:
+                dto = cls.get_student_by_id(sid)
+                if dto:
+                    result[sid] = dto
+            return result
+
         users = User.objects.select_related('fk_organization', 'fk_user_type').filter(id__in=clean_ids)
         user_map = {u.id: u for u in users}
 
@@ -499,19 +624,83 @@ class UMSIntegrationBridge:
     # ─────────────────────────────────────────────────────────────────────────
 
     @classmethod
+    def _fetch_ums_employee_row(cls, *, user_id: Optional[int] = None, employee_id: Optional[int] = None) -> Optional[dict]:
+        """قراءة بيانات الموظف من جدول employee_affairs_employee في UMS (يدعم employee.id != user.id)."""
+        if not cls._has_table('employee_affairs_employee'):
+            return None
+        try:
+            with connection.cursor() as cursor:
+                if employee_id is not None:
+                    cursor.execute(
+                        """
+                        SELECT id, fk_user_id, full_name_ar, fk_organization_id
+                        FROM employee_affairs_employee
+                        WHERE id = %s AND is_deleted = 0
+                        LIMIT 1
+                        """,
+                        [int(employee_id)],
+                    )
+                elif user_id is not None:
+                    cursor.execute(
+                        """
+                        SELECT id, fk_user_id, full_name_ar, fk_organization_id
+                        FROM employee_affairs_employee
+                        WHERE fk_user_id = %s AND is_deleted = 0
+                        LIMIT 1
+                        """,
+                        [int(user_id)],
+                    )
+                else:
+                    return None
+                row = cursor.fetchone()
+                if not row:
+                    return None
+                emp_id, fk_u_id, full_name_ar, org_id = row
+                is_dept_mgr = False
+                if cls._has_table('employee_affairs_department'):
+                    try:
+                        cursor.execute(
+                            """
+                            SELECT 1 FROM employee_affairs_department
+                            WHERE fk_employee_manager_id = %s AND is_deleted = 0
+                            LIMIT 1
+                            """,
+                            [int(emp_id)],
+                        )
+                        is_dept_mgr = cursor.fetchone() is not None
+                    except Exception:
+                        pass
+                return {
+                    'employee_id': int(emp_id),
+                    'user_id': int(fk_u_id) if fk_u_id else None,
+                    'full_name_ar': full_name_ar,
+                    'branch_id': int(org_id) if org_id else None,
+                    'is_department_head': is_dept_mgr,
+                }
+        except Exception:
+            return None
+
+    @classmethod
     def get_employee_by_user(cls, user: User) -> Optional[EmployeeProfileDTO]:
         if not user or not getattr(user, 'is_authenticated', False):
             return None
-        return cls._build_employee_dto(user)
+        ums_emp = cls._fetch_ums_employee_row(user_id=user.id)
+        return cls._build_employee_dto(user, ums_emp=ums_emp)
 
     @classmethod
     def get_employee_by_id(cls, employee_id: int) -> Optional[EmployeeProfileDTO]:
         if not employee_id:
             return None
-        user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=employee_id).first()
-        if not user:
-            return None
-        return cls._build_employee_dto(user)
+        ums_emp = cls._fetch_ums_employee_row(employee_id=int(employee_id))
+        if ums_emp and ums_emp.get('user_id'):
+            user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=ums_emp['user_id']).first()
+            if user:
+                return cls._build_employee_dto(user, ums_emp=ums_emp)
+        if not cls._has_table('employee_affairs_employee'):
+            user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=employee_id).first()
+            if user:
+                return cls._build_employee_dto(user)
+        return None
 
     @classmethod
     def _build_employee_dto(
@@ -520,11 +709,16 @@ class UMSIntegrationBridge:
         *,
         registry: Optional[dict] = None,
         sections_map: Optional[Dict[int, dict]] = None,
+        ums_emp: Optional[dict] = None,
     ) -> Optional[EmployeeProfileDTO]:
         reg = registry if registry is not None else cls._get_custom_registry()
-        emp_meta = (reg.get('employees_by_username') or {}).get(user.username, {})
+        emp_meta = dict((reg.get('employees_by_username') or {}).get(user.username, {}) or {})
         if not emp_meta:
-            emp_meta = (reg.get('employees_by_id') or {}).get(str(user.id), {})
+            emp_meta = dict((reg.get('employees_by_id') or {}).get(str(user.id), {}) or {})
+        if ums_emp:
+            for k, v in ums_emp.items():
+                if v is not None and k not in emp_meta:
+                    emp_meta[k] = v
 
         ut_id = getattr(user, 'fk_user_type_id', None)
         ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
@@ -592,6 +786,13 @@ class UMSIntegrationBridge:
         clean_ids = list({int(eid) for eid in employee_ids if eid})
         if not clean_ids:
             return {}
+        if cls._has_table('employee_affairs_employee'):
+            out: Dict[int, EmployeeProfileDTO] = {}
+            for eid in clean_ids:
+                dto = cls.get_employee_by_id(eid)
+                if dto:
+                    out[eid] = dto
+            return out
         reg = cls._get_custom_registry()
         sections_map = cls.get_sections_map()
         users = (

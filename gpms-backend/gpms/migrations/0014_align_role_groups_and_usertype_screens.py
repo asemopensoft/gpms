@@ -543,9 +543,13 @@ def align_role_groups_and_usertype_screens(apps, schema_editor):
             )
             sp_map[(route, op)] = sp
 
-    # ── 4. إعادة بناء RelatedScreenPermission بصلاحيات القراءة فقط (VIEW -> VIEW/SELECT) ──
-    # منع تسرب صلاحيات الكتابة (ADD/EDIT/DELETE) من شاشة أب إلى شاشات مرجعية أو تصنيفات عبر CorePermission._has_related_permission
-    RelatedScreenPermission.objects.all().delete()
+    # ── 4. إعادة بناء RelatedScreenPermission بصلاحيات القراءة فقط (VIEW -> VIEW/SELECT) لشاشات GPMS فقط ──
+    # نحذف فقط روابط الشاشات التابعة لـ GPMS حتى لا نمس شاشات UMS عند دمج التطبيق داخل نظام الجامعة!
+    gpms_screen_ids = [sc.id for sc in screens_by_route.values() if getattr(sc, 'route', '') and str(sc.route).startswith('gpms-')]
+    if gpms_screen_ids:
+        gpms_sp_ids = list(ScreenPermission.objects.filter(fk_screen_id__in=gpms_screen_ids).values_list('id', flat=True))
+        if gpms_sp_ids:
+            RelatedScreenPermission.objects.filter(fk_screen_permission_id__in=gpms_sp_ids).delete()
     rel_rows = []
     rel_seen = set()
     for parent_route, child_routes in RELATED_SCREEN_LINKS.items():
@@ -563,10 +567,11 @@ def align_role_groups_and_usertype_screens(apps, schema_editor):
                                 fk_related_permission=child_sp,
                             )
                         )
-    RelatedScreenPermission.objects.bulk_create(rel_rows)
+    RelatedScreenPermission.objects.bulk_create(rel_rows, ignore_conflicts=True)
 
-    # ── 5. تنظيف وإعادة بناء UserTypeScreens لكل نوع مستخدم (1..5) بدون أي شاشات PROCESS ──
-    UserTypeScreens.objects.all().delete()
+    # ── 5. تنظيف وإعادة بناء UserTypeScreens لشاشات GPMS فقط (دون المساس بشاشات UMS الأخرى) ──
+    if gpms_screen_ids:
+        UserTypeScreens.objects.filter(fk_screen_id__in=gpms_screen_ids).delete()
     uts_rows = []
     for ut_id, allowed_routes in USERTYPE_ALLOWED_ROUTES.items():
         seen_sc_ids = set()
@@ -574,8 +579,10 @@ def align_role_groups_and_usertype_screens(apps, schema_editor):
             sc = screens_by_route.get(route)
             if sc and sc.id not in seen_sc_ids:
                 seen_sc_ids.add(sc.id)
-                uts_rows.append(UserTypeScreens(user_type_id=ut_id, fk_screen=sc))
-    UserTypeScreens.objects.bulk_create(uts_rows)
+                if not UserTypeScreens.objects.filter(user_type_id=ut_id, fk_screen=sc).exists():
+                    uts_rows.append(UserTypeScreens(user_type_id=ut_id, fk_screen=sc))
+    if uts_rows:
+        UserTypeScreens.objects.bulk_create(uts_rows, ignore_conflicts=True)
 
     # ── 6. حذف المجموعة القديمة غير المفعلة (مجموعة مستخدمي منظومة GPMS - GPMS Users Group) ──
     legacy_group = CustomGroup.objects.filter(name_en='GPMS Users Group').first()

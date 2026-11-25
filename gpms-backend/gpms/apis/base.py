@@ -121,14 +121,49 @@ class GPMSScopedMVS(AllMVS):
         return super().get_serializer(*args, **kwargs)
 
     @staticmethod
-    def _get_explicit_header_org_id(request):
+    def _get_explicit_header_org_id(request, user=None):
+        """
+        دعم ترويسات المؤسسة الثلاث المعتمدة عبر منظومة OpenSoft:
+        - X-Organization-Id (معرّف رقمي مباشر Organization.id)
+        - X-Organization-ExId (UUID من بوابة الطلاب portal_system_frontend / gpms-frontend)
+        - X-Organization-User-Id (UUID من نظام الجامعة ums_system_frontend)
+        """
         if request is None:
             return None
-        raw = request.headers.get('X-Organization-Id') or request.META.get('HTTP_X_ORGANIZATION_ID')
-        if raw:
+
+        raw_id = request.headers.get('X-Organization-Id') or request.META.get('HTTP_X_ORGANIZATION_ID')
+        if raw_id:
             try:
-                return int(raw)
+                return int(raw_id)
             except (TypeError, ValueError):
+                pass
+
+        raw_ex_id = (
+            request.headers.get('X-Organization-ExId')
+            or request.META.get('HTTP_X_ORGANIZATION_EXID')
+            or request.headers.get('X-Organization-User-Id')
+            or request.META.get('HTTP_X_ORGANIZATION_USER_ID')
+        )
+        if raw_ex_id:
+            raw_str = str(raw_ex_id).strip()
+            if raw_str.isdigit():
+                return int(raw_str)
+            try:
+                # 1. مطابقة مع UserOrganization.ex_id للمستخدم إن وجد (سياق البوابة / UMS)
+                user_orgs = getattr(user, 'user_organizations', None) if user else None
+                if user_orgs is not None:
+                    uo = user_orgs.filter(ex_id=raw_str).values_list('fk_organization_id', flat=True).first()
+                    if uo:
+                        return int(uo)
+                # 2. مطابقة مع Organization.ex_id مباشرة
+                from OpenSoftCoreV41.common.models.Branch import Organization
+                org_pk = Organization.objects.filter(
+                    ex_id=raw_str,
+                    is_deleted=False,
+                ).values_list('id', flat=True).first()
+                if org_pk:
+                    return int(org_pk)
+            except Exception:
                 return None
         return None
 
@@ -155,7 +190,7 @@ class GPMSScopedMVS(AllMVS):
     def _resolve_active_org_id(cls, request, user):
         """تحديد المؤسسة/الفرع النشط مع احترام ترويسة X-Organization-Id ضمن نطاق المستخدم فقط."""
         user_org_id = getattr(user, 'fk_organization_id', None)
-        header_org = cls._get_explicit_header_org_id(request)
+        header_org = cls._get_explicit_header_org_id(request, user=user)
 
         if header_org:
             if getattr(user, 'is_superuser', False) or header_org == user_org_id:

@@ -12,8 +12,9 @@
         v-model="activeTab"
         color="primary"
         align-tabs="start"
-        show-arrows
-        density="comfortable"
+        show-arrows="always"
+        density="compact"
+        class="gpms-hub-tabs"
         @update:model-value="onTabChange"
       >
         <v-tab value="announcements" class="font-weight-bold">

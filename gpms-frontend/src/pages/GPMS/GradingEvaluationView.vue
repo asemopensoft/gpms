@@ -1192,9 +1192,30 @@ export default {
 </script>
 
 <style scoped>
+.grading-evaluation-view {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.grading-evaluation-view :deep(.v-card),
+.grading-evaluation-view :deep(.v-card-text),
+.grading-evaluation-view :deep(.v-card-actions) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.grading-evaluation-view :deep(.v-card-actions) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .gpms-table-scroll {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .score-input {

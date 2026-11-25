@@ -329,13 +329,20 @@ function localizeColumn(col, isEn) {
   return out;
 }
 
+function getActiveLocale() {
+  const loc = i18n?.global?.locale;
+  if (typeof loc === "string") return loc;
+  if (loc && typeof loc.value === "string") return loc.value;
+  return "ar";
+}
+
 const headers = new Proxy(headerDefinitions, {
   get(target, prop, receiver) {
     if (
       typeof prop === "string" &&
       Object.prototype.hasOwnProperty.call(target, prop)
     ) {
-      const isEn = i18n.global.locale.value === "en";
+      const isEn = getActiveLocale() === "en";
       return target[prop].map((col) => localizeColumn(col, isEn));
     }
     return Reflect.get(target, prop, receiver);

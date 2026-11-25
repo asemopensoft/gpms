@@ -299,8 +299,8 @@ class SettingsService:
                 num = int(raw)
             except (TypeError, ValueError):
                 raise ValidationException('معرف السنة الأكاديمية يجب أن يكون عدداً صحيحاً.')
-            if num < 2000 or num > 2100:
-                raise ValidationException('معرف السنة الأكاديمية خارج النطاق المنطقي (2000–2100).')
+            if num < 1 or num > 999999:
+                raise ValidationException('معرف السنة الأكاديمية يجب أن يكون عدداً صحيحاً موجباً.')
 
         elif k == cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ:
             if not isinstance(raw, dict) or not str(raw.get('year') or raw.get('label') or '').strip():

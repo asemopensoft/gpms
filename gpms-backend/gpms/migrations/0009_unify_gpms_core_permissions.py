@@ -162,12 +162,16 @@ def unify_gpms_core_permissions(apps, schema_editor):
             defaults={'name_ar': ut_ar, 'name_en': ut_en, 'is_active': True},
         )
 
-    sys1 = System.objects.filter(id=1).first() or System.objects.first()
+    sys1 = (
+        System.objects.filter(name_en__in=['GPMS System', 'GPMS']).order_by('id').first()
+        or System.objects.filter(id=1).first()
+        or System.objects.first()
+    )
     if not sys1:
         return
 
-    # ── 1. تفريغ view من شاشات System 3 المكررة أولاً لتجنب أي تصادم ──
-    sys3 = System.objects.filter(id=3).exclude(id=sys1.id).first()
+    # ── 1. تفريغ view من شاشات GPMS المكررة فقط (دون لمس أي نظام UMS آخر!) ──
+    sys3 = System.objects.filter(id=3, name_en__in=['GPMS', 'GPMS System']).exclude(id=sys1.id).first()
     supporting_view_names = {item[0] for item in SUPPORTING_VIEWS}
     supporting_route_by_view = {item[0]: item[3] for item in SUPPORTING_VIEWS}
     view_to_route = {v: r for r, v in ROUTE_TO_VIEW.items()}

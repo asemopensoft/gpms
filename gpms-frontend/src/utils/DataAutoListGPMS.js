@@ -4,8 +4,15 @@
 import shared from "external-components";
 import i18n from "@/plugins/i18n";
 
+function getActiveLocale() {
+  const loc = i18n?.global?.locale;
+  if (typeof loc === "string") return loc;
+  if (loc && typeof loc.value === "string") return loc.value;
+  return "ar";
+}
+
 function localizedField(arKey, enKey) {
-  return i18n.global.locale.value === "en" ? enKey : arKey;
+  return getActiveLocale() === "en" ? enKey : arKey;
 }
 
 function gpmsLookup(path, titleField, icon = "mdi-format-list-bulleted") {

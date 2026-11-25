@@ -338,11 +338,15 @@ def seed_p2_screens_and_clean_ghosts(apps, schema_editor):
     UserTypeScreens = apps.get_model('screens', 'UserTypeScreens')
     CustomGroup = apps.get_model('usermanager', 'CustomGroup')
 
-    sys1 = System.objects.filter(id=1).first() or System.objects.order_by('id').first()
+    sys1 = (
+        System.objects.filter(name_en__in=['GPMS System', 'GPMS']).order_by('id').first()
+        or System.objects.filter(id=1).first()
+        or System.objects.order_by('id').first()
+    )
     if not sys1:
         return
 
-    # ── 1. تنظيف النظام الشبحي System(name_en='GPMS') إن لم يكن النظام #1 ──
+    # ── 1. تنظيف الأنظمة الشبحية المكررة لـ GPMS فقط (بدون لمس أي نظام UMS) ──
     ghost_systems = list(System.objects.filter(name_en='GPMS').exclude(id=sys1.id))
     for gsys in ghost_systems:
         ghost_screen_ids = list(

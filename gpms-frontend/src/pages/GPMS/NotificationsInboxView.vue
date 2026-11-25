@@ -43,7 +43,7 @@
           </v-btn-toggle>
         </v-col>
         <v-col cols="12" sm="8">
-          <v-chip-group v-model="categoryFilter" mandatory selected-class="text-primary">
+          <v-chip-group v-model="categoryFilter" mandatory column selected-class="text-primary">
             <v-chip value="all" size="small" variant="tonal" label class="font-weight-bold">
               {{ $t('gpms.common.all') }}
             </v-chip>

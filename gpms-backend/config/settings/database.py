@@ -51,6 +51,9 @@ def _get_database_config(db_type: str, db_name: str, is_default: bool = False) -
         return {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / f'{db_name}.sqlite3',
+            'OPTIONS': {
+                'timeout': 30,
+            },
         }
     elif db_type == 'postgresql':
         return {
