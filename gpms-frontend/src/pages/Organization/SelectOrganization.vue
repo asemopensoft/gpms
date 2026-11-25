@@ -1,5 +1,5 @@
 <template>
-  <v-app class="app-bg">
+  <div class="select-org-shell app-bg">
     <v-row no-gutters class="fill-height split-layout">
       <!-- Right side (First in RTL): Interactive Content -->
       <v-col
@@ -45,9 +45,9 @@
                 </v-chip>
               </div>
 
-              <!-- Large Form Title -->
+              <!-- Large Form Title (Theme-safe on-surface color for Light & Dark modes) -->
               <h1
-                class="text-h5 text-md-h4 font-weight-black mb-2 text-grey-darken-4"
+                class="text-h5 text-md-h4 font-weight-black mb-2 text-on-surface"
                 style="line-height: 1.3; letter-spacing: -0.5px"
               >
                 {{
@@ -343,13 +343,13 @@
                             'text-primary': selectedOrg?.id === org.id,
                           }"
                         >
-                          {{ org.name }}
+                          {{ getOrgName(org) }}
                         </div>
                         <div
-                          v-if="org.system_type_display || org.code"
+                          v-if="getSystemTypeLabel(org) || org.code"
                           class="text-caption text-medium-emphasis mt-1"
                         >
-                          {{ org.system_type_display || org.code }}
+                          {{ getSystemTypeLabel(org) || org.code }}
                         </div>
                       </div>
                     </div>
@@ -448,13 +448,13 @@
                               'text-primary': selectedOrg?.id === org.id,
                             }"
                           >
-                            {{ org.name }}
+                            {{ getOrgName(org) }}
                           </div>
                           <div
-                            v-if="org.system_type_display || org.code"
+                            v-if="getSystemTypeLabel(org) || org.code"
                             class="text-caption text-medium-emphasis mt-1"
                           >
-                            {{ org.system_type_display || org.code }}
+                            {{ getSystemTypeLabel(org) || org.code }}
                           </div>
                         </div>
                       </div>
@@ -480,7 +480,13 @@
                   style="letter-spacing: 0; text-transform: none"
                 >
                   {{ $i18n.locale === "ar" ? "متابعة" : "Continue" }}
-                  <v-icon end size="22" class="ms-2">mdi-arrow-left</v-icon>
+                  <v-icon end size="22" class="ms-2">
+                    {{
+                      $i18n.locale === "ar"
+                        ? "mdi-arrow-left"
+                        : "mdi-arrow-right"
+                    }}
+                  </v-icon>
                 </v-btn>
                 <v-btn
                   block
@@ -502,7 +508,7 @@
         </div>
       </v-col>
 
-      <!-- Left side (Second in RTL): Branding / Visuals -->
+      <!-- Left side (Second in RTL): Refined Institutional Branding Panel -->
       <v-col
         cols="12"
         md="5"
@@ -510,9 +516,6 @@
         class="visual-panel d-none d-md-flex align-center justify-center position-relative"
       >
         <div class="visual-overlay"></div>
-        <div class="abstract-shape shape-1"></div>
-        <div class="abstract-shape shape-2"></div>
-        <div class="abstract-shape shape-3"></div>
 
         <div class="visual-content text-center text-white z-index-2 pa-8">
           <div class="brand-logo-container mb-8 mx-auto">
@@ -549,16 +552,18 @@
         </div>
       </v-col>
     </v-row>
-  </v-app>
+  </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, getCurrentInstance, watch } from "vue";
 import { useRouter } from "vue-router";
+import { useI18n } from "vue-i18n";
 import shared from "external-components";
 import { state } from "@/store/state";
 
 const router = useRouter();
+const { locale } = useI18n();
 const instance = getCurrentInstance();
 const institution = instance.appContext.config.globalProperties.$institution;
 
@@ -577,8 +582,40 @@ const isGuardianFlow = computed(
   () => institution.states.userTypeString === "guardian",
 );
 const isNormalUserFlow = computed(() =>
-  ["teacher", "student"].includes(institution.states.userTypeString),
+  ["teacher", "student", "employee", "public"].includes(
+    institution.states.userTypeString,
+  ) || !isGuardianFlow.value,
 );
+
+function getOrgName(org) {
+  if (!org) return "";
+  if (locale.value === "en") {
+    return org.name_en || org.name_ar || org.name || "";
+  }
+  return org.name_ar || org.name || org.name_en || "";
+}
+
+function getSystemTypeLabel(org) {
+  if (!org) return "";
+  const raw = String(org.system_type_display || org.system_type || "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  if (
+    raw === "النظام الجامعي" ||
+    lower === "university" ||
+    lower === "university system"
+  ) {
+    return locale.value === "en" ? "University System" : "النظام الجامعي";
+  }
+  if (
+    raw === "النظام المدرسي" ||
+    lower === "school" ||
+    lower === "school system"
+  ) {
+    return locale.value === "en" ? "School System" : "النظام المدرسي";
+  }
+  return raw;
+}
 
 const filteredChildren = computed(() => {
   if (!isGuardianFlow.value) return [];
@@ -591,12 +628,8 @@ const filteredChildren = computed(() => {
       child.organizations &&
       child.organizations.some((org) => {
         const typeLabel =
-          org.system_type_display ||
-          org.system_type ||
-          (instance?.proxy?.$i18n?.locale === "ar" ||
-          instance?.appContext?.config?.globalProperties?.$i18n?.locale === "ar"
-            ? "مؤسسات أخرى"
-            : "Other Organizations");
+          getSystemTypeLabel(org) ||
+          (locale.value === "ar" ? "مؤسسات أخرى" : "Other Organizations");
         return typeLabel === selectedTypeTab.value;
       })
     );
@@ -611,12 +644,8 @@ const childOrgsInSystem = computed(() => {
   return child.organizations.filter((org) => {
     if (selectedTypeTab.value === "all") return true;
     const typeLabel =
-      org.system_type_display ||
-      org.system_type ||
-      (instance?.proxy?.$i18n?.locale === "ar" ||
-      instance?.appContext?.config?.globalProperties?.$i18n?.locale === "ar"
-        ? "مؤسسات أخرى"
-        : "Other Organizations");
+      getSystemTypeLabel(org) ||
+      (locale.value === "ar" ? "مؤسسات أخرى" : "Other Organizations");
     return typeLabel === selectedTypeTab.value;
   });
 });
@@ -641,12 +670,8 @@ const groupedInstitutions = computed(() => {
   const groups = {};
   for (const org of institutions.value) {
     const typeLabel =
-      org.system_type_display ||
-      org.system_type ||
-      (instance?.proxy?.$i18n?.locale === "ar" ||
-      instance?.appContext?.config?.globalProperties?.$i18n?.locale === "ar"
-        ? "مؤسسات أخرى"
-        : "Other Organizations");
+      getSystemTypeLabel(org) ||
+      (locale.value === "ar" ? "مؤسسات أخرى" : "Other Organizations");
     if (!groups[typeLabel]) {
       groups[typeLabel] = [];
     }
@@ -795,8 +820,17 @@ async function handleLogout() {
 </script>
 
 <style scoped>
+.select-org-shell {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
 /* Split Layout Base */
 .split-layout {
+  flex: 1 1 auto;
+  min-height: 100vh;
   background: rgb(var(--v-theme-surface));
 }
 
@@ -932,16 +966,16 @@ async function handleLogout() {
   background: rgba(var(--v-theme-on-surface), 0.2);
 }
 
-/* Organization Cards */
+/* Organization Cards — Calm Institutional Surfaces */
 .org-card {
-  border: 1px solid rgba(var(--v-theme-primary), 0.12);
-  border-radius: 8px;
+  border: 1px solid var(--color-border, rgba(var(--v-border-color), 0.14));
+  border-radius: var(--radius-lg, 10px);
   background: rgb(var(--v-theme-surface));
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .org-card:hover {
-  border-color: rgba(var(--v-theme-primary), 0.5);
+  border-color: rgba(var(--v-theme-primary), 0.45);
   background: rgba(var(--v-theme-primary), 0.03);
 }
 

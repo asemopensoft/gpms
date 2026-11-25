@@ -61,11 +61,61 @@ export default defineConfig({
     extensions: [".js", ".json", ".jsx", ".mjs", ".ts", ".tsx", ".vue"],
   },
   build: {
+    chunkSizeWarningLimit: 900,
     rollupOptions: {
-      external: (id) =>
-        /^(tui-image-editor|vue3-emoji-picker|markdown-it|highlight\.js|exceljs|file-saver|date-fns|crypto-js|quill)/.test(
-          id
-        ),
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (!normalized.includes("/node_modules/")) return;
+          if (normalized.includes("/node_modules/vuetify/")) {
+            return "vuetify";
+          }
+          if (
+            normalized.includes("/node_modules/exceljs/") ||
+            normalized.includes("/node_modules/xlsx/") ||
+            normalized.includes("/node_modules/file-saver/")
+          ) {
+            return "vendor-excel";
+          }
+          if (
+            normalized.includes("/node_modules/apexcharts/") ||
+            normalized.includes("/node_modules/vue3-apexcharts/")
+          ) {
+            return "vendor-charts";
+          }
+          if (
+            normalized.includes("/node_modules/html2pdf.js/") ||
+            normalized.includes("/node_modules/jspdf/") ||
+            normalized.includes("/node_modules/html2canvas/")
+          ) {
+            return "vendor-pdf";
+          }
+          if (
+            normalized.includes("/node_modules/tui-image-editor/") ||
+            normalized.includes("/node_modules/fabric/")
+          ) {
+            return "vendor-tui";
+          }
+          if (normalized.includes("/node_modules/quill/")) {
+            return "vendor-quill";
+          }
+          if (
+            normalized.includes("/node_modules/highlight.js/") ||
+            normalized.includes("/node_modules/markdown-it/")
+          ) {
+            return "vendor-markdown";
+          }
+          if (
+            normalized.includes("/node_modules/vue/") ||
+            normalized.includes("/node_modules/@vue/") ||
+            normalized.includes("/node_modules/vue-router/") ||
+            normalized.includes("/node_modules/pinia/") ||
+            normalized.includes("/node_modules/vue-i18n/")
+          ) {
+            return "vendor-vue";
+          }
+        },
+      },
     },
   },
   server: {

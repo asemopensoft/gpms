@@ -46,12 +46,21 @@ class SelectionCriterionSerializer(GPMSBaseSerializer):
 
 class CriteriaSetSerializer(GPMSBaseSerializer):
     output_type_name = serializers.CharField(source='fk_output_type.name_ar', read_only=True, default='')
-    total_weight = serializers.DecimalField(max_digits=5, decimal_places=2, read_only=True)
+    total_weight = serializers.SerializerMethodField(read_only=True)
     criteria = SelectionCriterionSerializer(many=True, read_only=True)
 
     class Meta:
         model = CriteriaSet
         fields = '__all__'
+        read_only_fields = ['is_published']
+
+    def get_total_weight(self, obj):
+        """QA-020: حساب مجموع الأوزان من العلاقة المحملة مسبقاً دون استعلام SUM() إضافي لكل مجموعة."""
+        total = sum(
+            (c.weight for c in obj.criteria.all() if not c.is_deleted and c.weight is not None),
+            Decimal('0.00'),
+        )
+        return f"{Decimal(str(total)).quantize(Decimal('0.01'))}"
 
     def validate(self, data):
         is_pub = data.get('is_published', getattr(self.instance, 'is_published', False))

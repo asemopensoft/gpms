@@ -8,8 +8,8 @@
     :aria-label="`${$t('gpms.common.statusPrefix')}: ${text}`"
     role="status"
   >
-    <v-icon v-if="showIcon" start :icon="meta.icon" size="16" aria-hidden="true" />
-    {{ text }}
+    <v-icon v-if="showIcon" start :icon="meta.icon" size="15" aria-hidden="true" />
+    <span class="gpms-status-badge__label">{{ text }}</span>
   </v-chip>
 </template>
 
@@ -42,3 +42,30 @@ const text = computed(() => {
 });
 </script>
 
+<style scoped>
+/* VQA-005: Prevent chip label clipping inside flex headers */
+.gpms-status-badge {
+  flex-shrink: 0;
+  max-width: 100%;
+  height: auto !important;
+  min-height: 26px;
+  padding-block: 3px;
+}
+
+.gpms-status-badge :deep(.v-chip__content) {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.3;
+}
+
+.gpms-status-badge__label {
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .gpms-status-badge__label {
+    white-space: normal;
+  }
+}
+</style>

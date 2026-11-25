@@ -2,8 +2,22 @@
 gpms/services/audit_service.py
 خدمة التدقيق المركزية (AuditService) — تطبيق القاعدة BR35 و WF27
 """
+import ipaddress
 from typing import Any, Dict, Optional
 from gpms.models import AuditLog
+
+
+def _parse_valid_ip(raw_value: Optional[str]) -> Optional[str]:
+    """QA-018: التحقق من صحة عنوان IP قبل حفظه في سجل التدقيق لمنع التلاعب بترويسة X-Forwarded-For."""
+    if not raw_value:
+        return None
+    candidate = str(raw_value).split(',')[0].strip()
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
 
 SENSITIVE_KEYS = {
     'password', 'token', 'access', 'refresh', 'secret',
@@ -58,11 +72,14 @@ class AuditService:
         ip_address = None
         request_id = ''
         if request is not None:
-            xff = request.META.get('HTTP_X_FORWARDED_FOR')
-            if xff:
-                ip_address = xff.split(',')[0].strip()
+            from django.conf import settings as django_settings
+            if getattr(django_settings, 'USE_PROXY_SSL', False):
+                ip_address = (
+                    _parse_valid_ip(request.META.get('HTTP_X_FORWARDED_FOR'))
+                    or _parse_valid_ip(request.META.get('REMOTE_ADDR'))
+                )
             else:
-                ip_address = request.META.get('REMOTE_ADDR')
+                ip_address = _parse_valid_ip(request.META.get('REMOTE_ADDR'))
             request_id = request.META.get('HTTP_X_REQUEST_ID', '') or ''
 
         return AuditLog.objects.create(

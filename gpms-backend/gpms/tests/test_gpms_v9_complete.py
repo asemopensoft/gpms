@@ -15,7 +15,8 @@ gpms/tests/test_gpms_v9_complete.py
 """
 from datetime import timedelta
 from decimal import Decimal
-from django.test import TestCase
+import tempfile
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth.hashers import make_password
@@ -23,6 +24,9 @@ from rest_framework.test import APIClient
 
 from OpenSoftCoreV41.usermanager.models.User import User
 from OpenSoftCoreV41.common.models.Branch import Organization
+
+CustomGroup = User._meta.get_field('groups').related_model
+_TEST_PW_HASH = make_password("Test@123456")
 from config.levels import CompanyLevel, TypeOfMainSystemChoices
 
 from gpms.models import (
@@ -72,6 +76,21 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
 
     databases = '__all__'
 
+    @classmethod
+    def setUpClass(cls):
+        cls._media_tmp = tempfile.TemporaryDirectory()
+        cls._media_override = override_settings(MEDIA_ROOT=cls._media_tmp.name)
+        cls._media_override.enable()
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            super().tearDownClass()
+        finally:
+            cls._media_override.disable()
+            cls._media_tmp.cleanup()
+
     def setUp(self):
         self.client = APIClient()
 
@@ -103,23 +122,23 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
             id=5, defaults={"name_ar": "مدرس", "name_en": "teacher", "is_active": True}
         )
 
-        # 3. إنشاء حسابات الأدوار المختلفة (R01–R07)
-        self.coordinator = self._make_user("coordinator", self.ut_employee, self.uni1, is_super=True)
-        self.data_entry = self._make_user("data_entry", self.ut_employee, self.uni1)
-        self.uni_admin = self._make_user("uni_admin", self.ut_employee, self.uni1)
-        self.chair = self._make_user("chair_cs", self.ut_employee, self.uni1)
-        self.supervisor1 = self._make_user("supervisor_khalid", self.ut_teacher, self.uni1)
-        self.supervisor2 = self._make_user("supervisor_salem", self.ut_teacher, self.uni1)
+        # 3. إنشاء حسابات الأدوار المختلفة (R01–R07) مع ربطها بمجموعات Core الرسمية
+        self.coordinator = self._make_user("coordinator", self.ut_employee, self.uni1, is_super=True, group_en="GPMS Administrators")
+        self.data_entry = self._make_user("data_entry", self.ut_employee, self.uni1, group_en="GPMS Data Entry")
+        self.uni_admin = self._make_user("uni_admin", self.ut_employee, self.uni1, group_en="GPMS University Admins")
+        self.chair = self._make_user("chair_cs", self.ut_employee, self.uni1, group_en="GPMS Department Heads")
+        self.supervisor1 = self._make_user("supervisor_khalid", self.ut_teacher, self.uni1, group_en="GPMS Supervisors")
+        self.supervisor2 = self._make_user("supervisor_salem", self.ut_teacher, self.uni1, group_en="GPMS Supervisors")
 
         # طلاب جامعة 1
-        self.stu_lead = self._make_user("student_lead", self.ut_student, self.uni1)
-        self.stu_omar = self._make_user("student_omar", self.ut_student, self.uni1)
-        self.stu_sara = self._make_user("student_sara", self.ut_student, self.uni1) # تخصص نظم معلومات (قسم 102)
-        self.stu_tariq = self._make_user("student_tariq", self.ut_student, self.uni1)
-        self.stu_yasser = self._make_user("student_yasser", self.ut_student, self.uni1)
+        self.stu_lead = self._make_user("student_lead", self.ut_student, self.uni1, group_en="GPMS Students")
+        self.stu_omar = self._make_user("student_omar", self.ut_student, self.uni1, group_en="GPMS Students")
+        self.stu_sara = self._make_user("student_sara", self.ut_student, self.uni1, group_en="GPMS Students") # تخصص نظم معلومات (قسم 102)
+        self.stu_tariq = self._make_user("student_tariq", self.ut_student, self.uni1, group_en="GPMS Students")
+        self.stu_yasser = self._make_user("student_yasser", self.ut_student, self.uni1, group_en="GPMS Students")
 
         # طالب من جامعة أخرى (جامعة 2)
-        self.stu_other_uni = self._make_user("student_other_uni", self.ut_student, self.uni2)
+        self.stu_other_uni = self._make_user("student_other_uni", self.ut_student, self.uni2, group_en="GPMS Students")
 
         # 4. التصنيفات الأساسية
         self.output_type = OutputType.objects.create(
@@ -146,13 +165,13 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
             key="WITHDRAWAL_LOCK_PHASE_ORDER", defaults={"value": 2}
         )
 
-    def _make_user(self, username, utype, org, is_super=False):
-        return User.objects.create(
+    def _make_user(self, username, utype, org, is_super=False, group_en=None):
+        user = User.objects.create(
             username=username,
             email=f"{username}@gpms.edu",
             first_name=username,
             last_name="Test",
-            password=make_password("Test@123456"),
+            password=_TEST_PW_HASH,
             fk_organization=org,
             fk_user_type=utype,
             is_staff=is_super,
@@ -161,6 +180,11 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
             is_active=True,
             is_approved=True,
         )
+        if group_en:
+            grp = CustomGroup.objects.filter(name_en=group_en).first()
+            if grp:
+                user.groups.add(grp)
+        return user
 
     def _make_valid_pdf(self, name="proposal.pdf", size_bytes=512):
         content = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n" + (b"0" * max(0, size_bytes - 44))

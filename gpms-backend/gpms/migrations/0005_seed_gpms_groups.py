@@ -344,14 +344,28 @@ GROUPS_DEF = [
 
 def seed_groups(apps, schema_editor):
     CustomGroup = apps.get_model('usermanager', 'CustomGroup')
+    Organization = apps.get_model('common', 'Organization')
     GroupScreenPermission = apps.get_model('screens', 'GroupScreenPermission')
     ScreenPermission = apps.get_model('screens', 'ScreenPermission')
+
+    # حل معرف المؤسسة ديناميكياً حتى تعمل الهجرة على قاعدة اختبار فارغة دون أخطاء FK
+    default_org = Organization.objects.filter(id=2).first() or Organization.objects.first()
+    if default_org is None:
+        default_org = Organization.objects.create(
+            name_ar='المؤسسة الافتراضية',
+            name_en='Default Organization',
+            company_level=60,
+            type_of_main_system='access-login-role-university-management-system',
+            branch_no='ORG-01',
+        )
+    default_org_id = default_org.id
 
     created_groups = {}
 
     for gdef_orig in GROUPS_DEF:
         gdef = dict(gdef_orig)
         key = gdef.pop('key')
+        gdef['fk_organization_id'] = default_org_id
         name_en = gdef['name_en']
         group, created = CustomGroup.objects.get_or_create(
             name_en=name_en,
@@ -365,24 +379,27 @@ def seed_groups(apps, schema_editor):
         created_groups[key] = group
         print(f"  {'Created' if created else 'Updated'} group: {gdef['name_ar']}")
 
+    # بناء خريطة ScreenPermission ديناميكياً عبر (fk_screen__view, operation_type) بدلاً من PKs ثابتة
+    sp_lookup = {
+        (sp.fk_screen.view, sp.operation_type): sp
+        for sp in ScreenPermission.objects.select_related('fk_screen').filter(
+            fk_screen__view__in=ALL_VIEWS
+        )
+    }
+
     # ربط كل مجموعة بالشاشات المناسبة
     for key, screen_ops in GROUP_PERMISSIONS.items():
         group = created_groups[key]
         for view_name, ops in screen_ops.items():
-            sp_ops = SP_MAP.get(view_name, {})
             for op in ops:
-                sp_id = sp_ops.get(op)
-                if sp_id is None:
+                sp = sp_lookup.get((view_name, op))
+                if sp is None:
                     continue
-                try:
-                    sp = ScreenPermission.objects.get(id=sp_id)
-                    GroupScreenPermission.objects.get_or_create(
-                        group_id=group.id,
-                        fk_screen_permission=sp,
-                        defaults={'is_related': False},
-                    )
-                except ScreenPermission.DoesNotExist:
-                    pass
+                GroupScreenPermission.objects.get_or_create(
+                    group_id=group.id,
+                    fk_screen_permission=sp,
+                    defaults={'is_related': False},
+                )
 
     print(f"  GroupScreenPermissions seeded for {len(GROUPS_DEF)} groups.")
 

@@ -28,13 +28,15 @@ router.register(r'executed-project', ExecutedProjectMVS)
 # ═══ الفرق وطلبات العضوية ═══
 from gpms.apis.teams import (
     ProjectTeamMVS, TeamMemberMVS,
-    TeamJoinRequestMVS, TeamWithdrawalRequestMVS, TeamDecisionLogMVS
+    TeamJoinRequestMVS, TeamWithdrawalRequestMVS, TeamDecisionLogMVS,
+    TeamInvitationMVS,
 )
 router.register(r'team', ProjectTeamMVS)
 router.register(r'team-member', TeamMemberMVS)
 router.register(r'join-request', TeamJoinRequestMVS)
 router.register(r'withdrawal-request', TeamWithdrawalRequestMVS)
 router.register(r'team-decision-log', TeamDecisionLogMVS)
+router.register(r'team-invitation', TeamInvitationMVS)
 
 # ═══ الاقتراحات والبروبوزل ═══
 from gpms.apis.proposals import (
@@ -80,16 +82,31 @@ router.register(r'contact-inquiry', ContactInquiryMVS)
 router.register(r'audit-log', AuditLogMVS)
 router.register(r'ecosystem-node', EcosystemNodeMVS)
 
-# ═══ Dashboard & UMS Lookups ═══
-from gpms.apis.dashboard import GPMSDashboardAPIView, UMSLookupsAPIView
+# ═══ P2: المناقشات والدرجات واجتماعات الإشراف والإشعارات والتقارير ═══
+from gpms.apis.defense import DefenseCommitteeMVS, DefenseSessionMVS
+router.register(r'defense-committee', DefenseCommitteeMVS)
+router.register(r'defense-session', DefenseSessionMVS)
 
-# ═══ P4: تعيينات الأدوار ═══
-from gpms.apis.roles import UserRoleAssignmentMVS
-router.register(r'user-role', UserRoleAssignmentMVS)
+from gpms.apis.grading import GradeSchemeMVS, TeamGradeRecordMVS, StudentIndividualGradeMVS
+router.register(r'grade-scheme', GradeSchemeMVS)
+router.register(r'team-grade', TeamGradeRecordMVS)
+router.register(r'student-grade', StudentIndividualGradeMVS)
+
+from gpms.apis.supervision import SupervisionMeetingMVS
+router.register(r'supervision-meeting', SupervisionMeetingMVS)
+
+from gpms.apis.notifications import GPMSNotificationMVS
+router.register(r'notification', GPMSNotificationMVS)
+
+# ═══ Dashboard, Reports & UMS Lookups ═══
+from gpms.apis.dashboard import GPMSDashboardAPIView, UMSLookupsAPIView
+from gpms.apis.reports import GPMSReportsSummaryAPIView, GPMSReportsExportCSVAPIView
 
 urlpatterns = [
     path('dashboard/', GPMSDashboardAPIView.as_view(), name='gpms_dashboard'),
     path('ums-lookups/', UMSLookupsAPIView.as_view(), name='gpms_ums_lookups'),
+    path('reports/summary/', GPMSReportsSummaryAPIView.as_view(), name='gpms_reports_summary'),
+    path('reports/export-csv/', GPMSReportsExportCSVAPIView.as_view(), name='gpms_reports_export_csv'),
 ]
 
 urlpatterns += router.urls

@@ -147,14 +147,30 @@ def unify_gpms_core_permissions(apps, schema_editor):
     UserTypeScreens = apps.get_model('screens', 'UserTypeScreens')
     CustomGroup = apps.get_model('usermanager', 'CustomGroup')
     User = apps.get_model('usermanager', 'User')
+    UserType = apps.get_model('usermanager', 'UserType')
 
-    sys1 = System.objects.filter(id=1).first()
+    # ضمان وجود أنواع المستخدمين القياسية (1..5) على قواعد الاختبار الفارغة
+    for ut_id, ut_ar, ut_en in (
+        (1, 'عام', 'public'),
+        (2, 'طالب', 'student'),
+        (3, 'موظف', 'employee'),
+        (4, 'ولي أمر', 'guardian'),
+        (5, 'مدرس', 'teacher'),
+    ):
+        UserType.objects.get_or_create(
+            id=ut_id,
+            defaults={'name_ar': ut_ar, 'name_en': ut_en, 'is_active': True},
+        )
+
+    sys1 = System.objects.filter(id=1).first() or System.objects.first()
     if not sys1:
         return
 
     # ── 1. تفريغ view من شاشات System 3 المكررة أولاً لتجنب أي تصادم ──
-    sys3 = System.objects.filter(id=3).first()
+    sys3 = System.objects.filter(id=3).exclude(id=sys1.id).first()
     supporting_view_names = {item[0] for item in SUPPORTING_VIEWS}
+    supporting_route_by_view = {item[0]: item[3] for item in SUPPORTING_VIEWS}
+    view_to_route = {v: r for r, v in ROUTE_TO_VIEW.items()}
 
     if sys3:
         # الشاشات المساندة في System 3 تُنقل إلى System 1 بنوع screen_type=2 (PROCESS)
@@ -184,10 +200,28 @@ def unify_gpms_core_permissions(apps, schema_editor):
         dup_screens.delete()
         sys3.delete()
 
-    # التأكد من وجود جميع الشاشات المساندة في System 1
+    # التأكد من وجود جميع الشاشات المساندة في System 1 وضبط route و screen_type لها
     for view_name, name_ar, name_en, route, _ops in SUPPORTING_VIEWS:
-        sc = Screen.objects.filter(view=view_name, fk_default_system_id=sys1.id).first()
-        if not sc:
+        sc = Screen.objects.filter(view=view_name).first()
+        if sc:
+            changed = []
+            if sc.fk_default_system_id != sys1.id:
+                sc.fk_default_system_id = sys1.id
+                changed.append('fk_default_system_id')
+            if sc.route != route:
+                sc.route = route
+                changed.append('route')
+            if sc.screen_type != 2:
+                sc.screen_type = 2
+                changed.append('screen_type')
+            if not sc.for_company or not sc.for_college or not sc.is_active:
+                sc.for_company = True
+                sc.for_college = True
+                sc.is_active = True
+                changed.extend(['for_company', 'for_college', 'is_active'])
+            if changed:
+                sc.save()
+        else:
             Screen.objects.create(
                 name_ar=name_ar,
                 name_en=name_en,
@@ -214,11 +248,71 @@ def unify_gpms_core_permissions(apps, schema_editor):
                 has_sync_pull=False,
             )
 
-    # ── 2. ربط كل شاشة في System 1 بـ view الصحيح وضمان وجود ScreenPermissions ──
+    # ── 2. ربط كل شاشة في System 1 بـ view و route الصحيحين وضمان وجود مجلدات القائمة وScreenPermissions ──
+    FOLDER_DEFS = [
+        ('gpms-projects-group',        'Projects Management',  'إدارة المشاريع',         3, 1),
+        ('gpms-teams-group',           'Teams Management',     'إدارة الفرق',            3, 2),
+        ('gpms-proposals-group',       'Proposals Management', 'إدارة المقترحات',        3, 3),
+        ('gpms-guide-group',           'Evaluation',           'الإرشاد والتقييم الأكاديمي', 3, 4),
+        ('gpms-classifications-group', 'Classifications',      'التصنيفات والمرجعيات',   3, 5),
+        ('gpms-settings-group',        'Content & Settings',   'إعدادات المنظومة والتدقيق', 3, 6),
+        ('gpms-student-portal',        'Student Portal',       'بوابة الطالب',           1, 0),
+    ]
+    for f_route, f_en, f_ar, f_type, f_order in FOLDER_DEFS:
+        sc = (
+            Screen.objects.filter(route=f_route, is_deleted=False).first()
+            or Screen.objects.filter(name_en=f_en, fk_default_system_id=sys1.id, is_deleted=False).first()
+        )
+        if sc:
+            changed = []
+            if sc.route != f_route:
+                sc.route = f_route
+                changed.append('route')
+            if not sc.for_company or not sc.for_college or not sc.is_active:
+                sc.for_company = True
+                sc.for_college = True
+                sc.is_active = True
+                changed.extend(['for_company', 'for_college', 'is_active'])
+            if changed:
+                sc.save()
+        else:
+            Screen.objects.create(
+                name_ar=f_ar,
+                name_en=f_en,
+                route=f_route,
+                fk_default_system_id=sys1.id,
+                fk_parent_screen=None,
+                screen_type=f_type,
+                order_in_default_system=f_order,
+                company_level=50,
+                type_of_main_system='university',
+                for_admin=True,
+                for_company=True,
+                for_college=True,
+                is_active=True,
+                is_deleted=False,
+                is_report=False,
+                has_sync_push=False,
+                has_sync_pull=False,
+            )
+
     screen_by_route = {}
-    for sc in Screen.objects.filter(fk_default_system_id__in=[1, 2], is_deleted=False):
-        if sc.route in ROUTE_TO_VIEW:
+    for sc in Screen.objects.filter(fk_default_system_id__in=[sys1.id, 1, 2], is_deleted=False):
+        if sc.route in ROUTE_TO_VIEW and sc.view != ROUTE_TO_VIEW[sc.route]:
             sc.view = ROUTE_TO_VIEW[sc.route]
+            sc.for_company = True
+            sc.for_college = True
+            sc.is_active = True
+            sc.save()
+        elif not sc.route and sc.view in view_to_route:
+            sc.route = view_to_route[sc.view]
+            sc.for_company = True
+            sc.for_college = True
+            sc.is_active = True
+            sc.save()
+        elif not sc.route and sc.view in supporting_route_by_view:
+            sc.route = supporting_route_by_view[sc.view]
+            sc.screen_type = 2
             sc.for_company = True
             sc.for_college = True
             sc.is_active = True

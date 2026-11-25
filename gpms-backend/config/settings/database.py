@@ -86,16 +86,19 @@ def _get_database_config(db_type: str, db_name: str, is_default: bool = False) -
 # قاعدة البيانات الافتراضية - Default Database
 # ─────────────────────────────────────────────────────────────────────────────
 DATABASES['default'] = _get_database_config(DB_TYPE_DEFAULT, config('DB', default='default'), is_default=True)
+DATABASES['default']['TEST'] = {'DEPENDENCIES': ['screen']}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # قاعدة بيانات الشاشات - Screen Database
 # ─────────────────────────────────────────────────────────────────────────────
 DATABASES['screen'] = _get_database_config(DB_TYPE_SCREEN, config('SCREEN_DB', default='screen'))
+DATABASES['screen']['TEST'] = {'DEPENDENCIES': []}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # قاعدة بيانات السجلات - Log Database
 # ─────────────────────────────────────────────────────────────────────────────
 DATABASES['log'] = _get_database_config(DB_TYPE_LOG, config('LOG_DB', default='log'))
+DATABASES['log']['TEST'] = {'DEPENDENCIES': []}
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 🔀 موجهات قواعد البيانات - Database Routers

@@ -1,8 +1,9 @@
 """
 gpms/apis/proposals.py
-APIs لاقتراحات الأفكار الطلابية والبروبوزلات ونسخها ومراجعاتها
+APIs لاقتراحات الأفكار الطلابية وخطط المشاريع ونسخها ومراجعاتها
 تطبق القواعد: BR25–BR29, BR39 والمسارات: WF12–WF16, WF20.
 """
+import io
 import os
 from django.db.models import Q
 from django.http import FileResponse
@@ -12,6 +13,7 @@ from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHa
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
 from .base import GPMSScopedMVS
+from gpms.permissions import GPMSAccessControl
 from gpms.models import (
     StudentSuggestion,
     StudentProposal,
@@ -31,32 +33,44 @@ from gpms.services import (
     UMSIntegrationBridge,
 )
 from gpms.choices import (
+    GPMSRoleChoices,
     ProposalStatusChoices,
     MemberStatusChoices,
+    SuggestionStatusChoices,
 )
 
 
 def _is_student_user(user) -> bool:
-    """هل المستخدم طالب؟"""
-    if not user or not getattr(user, 'is_authenticated', False):
-        return False
-    ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
-    ut_id = getattr(user, 'fk_user_type_id', None)
-    uname = (getattr(user, 'username', '') or '').lower()
-    return ut_id == 2 or ut_name == 'student' or uname.startswith('student')
+    """هل المستخدم طالب؟ (يعتمد على Core عبر GPMSAccessControl دون مطابقة اسم المستخدم)"""
+    return GPMSAccessControl.is_student_user(user)
 
 
 def _is_supervisor_user(user) -> bool:
     """هل المستخدم مشرف أكاديمي؟"""
-    if not user or not getattr(user, 'is_authenticated', False):
-        return False
-    ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
-    return 'supervisor' in ut_name or 'teacher' in ut_name
+    return GPMSAccessControl.is_supervisor_user(user)
 
 
 def _is_privileged_user(user) -> bool:
     """هل المستخدم مدير مركزي أو سوبريوزر؟"""
-    return getattr(user, 'is_superuser', False) or getattr(user, 'is_manager', False)
+    return GPMSAccessControl.is_privileged_user(user)
+
+
+def _get_branch_student_ids(allowed_branches):
+    """إرجاع معرفات الطلاب المنتمين للفروع المسموح بها (لعزل StudentSuggestion بدون حقل فرع مباشر)."""
+    if not allowed_branches:
+        return []
+    from OpenSoftCoreV41.usermanager.models.User import User
+    ids = set(
+        User.objects.filter(fk_organization_id__in=allowed_branches).values_list('id', flat=True)
+    )
+    reg = UMSIntegrationBridge._get_custom_registry()
+    for sid_str, meta in (reg.get('students_by_id') or {}).items():
+        try:
+            if int(meta.get('branch_id', 0)) in allowed_branches:
+                ids.add(int(sid_str))
+        except (TypeError, ValueError):
+            pass
+    return list(ids)
 
 
 class StudentSuggestionMVS(GPMSScopedMVS):
@@ -80,7 +94,33 @@ class StudentSuggestionMVS(GPMSScopedMVS):
                 return qs.filter(fk_student_id=s_dto.student_id)
             return qs.none()
 
-        return qs
+        roles = GPMSAccessControl.get_user_roles(user)
+        allowed_branches = GPMSAccessControl.get_user_branch_ids(user)
+        if not allowed_branches:
+            return qs.none()
+
+        branch_student_ids = _get_branch_student_ids(allowed_branches)
+        qs = qs.filter(fk_student_id__in=branch_student_ids)
+
+        if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
+            headed_sections = GPMSAccessControl.get_chair_section_ids(user)
+            if not headed_sections:
+                return qs.none()
+            specs_map = UMSIntegrationBridge.get_specializations_map()
+            allowed_spec_ids = [
+                sid for sid, info in specs_map.items()
+                if info.get('section_id') in headed_sections
+            ]
+            qs = qs.filter(
+                Q(fk_specialization_id__in=allowed_spec_ids)
+                | Q(fk_specialization_id__isnull=True)
+            )
+            return qs
+
+        if GPMSRoleChoices.R04_UNIVERSITY_ADMIN in roles or GPMSRoleChoices.R06_SUPERVISOR in roles or GPMSRoleChoices.R03_DATA_ENTRY in roles:
+            return qs
+
+        return qs.none()
 
     def perform_create(self, serializer):
         instance = SuggestionService.submit_suggestion(
@@ -90,6 +130,53 @@ class StudentSuggestionMVS(GPMSScopedMVS):
         )
         serializer.instance = instance
         return instance
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if instance.status == SuggestionStatusChoices.CONVERTED or instance.fk_approved_project_id:
+            raise ValidationException('لا يمكن تعديل فكرة طالب تم تحويلها إلى مسودة مشروع (BR39).')
+        user = self.request.user
+        if not _is_privileged_user(user) and _is_student_user(user):
+            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            if not s_dto or s_dto.student_id != instance.fk_student_id:
+                raise PermissionDenied('لا يمكنك تعديل فكرة طالب آخر.')
+            if instance.status not in (SuggestionStatusChoices.PENDING, SuggestionStatusChoices.CHANGES_REQUESTED):
+                raise ValidationException('لا يمكن تعديل الفكرة في حالتها الحالية.')
+        return super().perform_update(serializer)
+
+    def validate_destroy(self, instance):
+        if instance.status == SuggestionStatusChoices.CONVERTED or instance.fk_approved_project_id:
+            raise ValidationException('لا يمكن حذف فكرة طالب تم تحويلها إلى مسودة مشروع (BR39).')
+        user = self.request.user
+        if not _is_privileged_user(user):
+            if _is_student_user(user):
+                s_dto = UMSIntegrationBridge.get_student_by_user(user)
+                if not s_dto or s_dto.student_id != instance.fk_student_id:
+                    raise PermissionDenied('لا يمكنك حذف فكرة طالب آخر.')
+                if instance.status not in (SuggestionStatusChoices.PENDING, SuggestionStatusChoices.CHANGES_REQUESTED):
+                    raise ValidationException('لا يمكن حذف الفكرة في حالتها الحالية.')
+            else:
+                GPMSAccessControl.require_roles(
+                    user,
+                    [GPMSRoleChoices.R01_ADMIN, GPMSRoleChoices.R02_MINISTRY, GPMSRoleChoices.R04_UNIVERSITY_ADMIN],
+                )
+
+    @action(detail=True, methods=['post', 'patch'], url_path='resubmit')
+    def resubmit(self, request, pk=None):
+        """إعادة تعديل وإرسال فكرة طالب بعد طلب التعديلات (CHANGES_REQUESTED -> PENDING)"""
+        suggestion = self.get_object()
+        serializer = self.get_serializer(suggestion, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        suggestion = SuggestionService.resubmit_suggestion(
+            suggestion=suggestion,
+            actor_user=request.user,
+            validated_data=dict(serializer.validated_data),
+            request=request,
+        )
+        return ResponseHandler.success(
+            data=StudentSuggestionSerializer(suggestion).data,
+            message='تم تحديث وإعادة إرسال فكرة المشروع للمراجعة بنجاح'
+        )
 
     @action(detail=True, methods=['post', 'patch'], url_path='review')
     def review(self, request, pk=None):
@@ -134,7 +221,7 @@ class StudentProposalMVS(GPMSScopedMVS):
         if _is_privileged_user(user):
             return qs
 
-        # الطالب يرى فقط بروبوزل فريقه
+        # الطالب يرى فقط خطة مشروع فريقه
         if _is_student_user(user):
             s_dto = UMSIntegrationBridge.get_student_by_user(user)
             if s_dto:
@@ -144,26 +231,87 @@ class StudentProposalMVS(GPMSScopedMVS):
                 ).distinct()
             return qs.none()
 
-        # المشرف الأكاديمي فقط (غير رئيس قسم) يرى بروبوزلات الفرق المسندة إليه
+        # المشرف الأكاديمي فقط (غير رئيس قسم) يرى خطط المشاريع للفرق المسندة إليه
         if _is_supervisor_user(user):
             emp = UMSIntegrationBridge.get_employee_by_user(user)
             if emp:
                 return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.none()
+
+        roles = GPMSAccessControl.get_user_roles(user)
+        if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
+            headed_sections = GPMSAccessControl.get_chair_section_ids(user)
+            if not headed_sections:
+                return qs.none()
+            return qs.filter(fk_team__fk_section_id__in=headed_sections)
 
         return qs
 
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if instance.status == ProposalStatusChoices.FINAL_APPROVED:
+            raise ValidationException('لا يمكن تعديل خطة مشروع معتمدة نهائياً (FINAL_APPROVED).')
+        return super().perform_update(serializer)
+
+    def validate_destroy(self, instance):
+        if instance.status == ProposalStatusChoices.FINAL_APPROVED:
+            raise ValidationException('لا يمكن حذف خطة مشروع معتمدة نهائياً (FINAL_APPROVED).')
+
     def perform_create(self, serializer):
-        """التحقق من أن منشئ سجل البروبوزل هو ممثل الفريق النشط وأنه لم يُنشأ أثناء التشكيل"""
+        """QA-005: إنشاء خطة المشروع عبر طبقة الخدمة مع التحقق من ملكية الفريق وممثل الفريق وحالته"""
         team = serializer.validated_data.get('fk_team')
-        # التحقق من أن المستخدم ممثل الفريق (يتم ذلك في service layer)
-        # Note: team representative check handled in TeamService/ProposalService
-        serializer.validated_data['status'] = ProposalStatusChoices.NOT_SUBMITTED
-        serializer.validated_data['current_version'] = 0
-        return super().perform_create(serializer)
+        title = serializer.validated_data.get('title', '')
+        instance = ProposalService.create_proposal(
+            team=team,
+            title=title,
+            actor_user=self.request.user,
+            request=self.request,
+        )
+        serializer.instance = instance
+        return instance
+
+    @action(detail=False, methods=['post'], url_path='create-with-version')
+    def create_with_version(self, request):
+        """
+        WF12–WF13 / QA-016:
+        إنشاء خطة مشروع جديدة مع رفع نسختها الأولى (v1 PDF) ذرياً في طلب واحد لمنع الخطط اليتيمة.
+        """
+        from gpms.models import ProjectTeam
+        team_id = request.data.get('fk_team') or request.data.get('team_id')
+        if not team_id:
+            raise ValidationException('يجب تحديد الفريق المرتبط بخطة المشروع.')
+        team = ProjectTeam.objects.filter(pk=team_id, is_deleted=False).first()
+        if not team:
+            raise ValidationException('الفريق المحدد غير موجود.')
+
+        version_data = {
+            'file': request.FILES.get('file'),
+            'problem_statement': request.data.get('problem_statement', ''),
+            'proposed_solution': request.data.get('proposed_solution', ''),
+            'methodology': request.data.get('methodology', ''),
+            'technologies': request.data.get('technologies', []),
+            'work_plan': request.data.get('work_plan', ''),
+        }
+
+        proposal, version = ProposalService.create_proposal_with_initial_version(
+            team=team,
+            title=request.data.get('title', ''),
+            version_data=version_data,
+            submitted_by_student_id=request.data.get('student_id'),
+            actor_user=request.user,
+            request=request,
+        )
+        return ResponseHandler.success(
+            data={
+                'proposal': StudentProposalSerializer(proposal, context={'request': request}).data,
+                'version': ProposalVersionSerializer(version, context={'request': request}).data,
+            },
+            message=f'تم إنشاء خطة المشروع وتقديم النسخة (v{version.version_number}) بنجاح'
+        )
 
     @action(detail=True, methods=['post'], url_path='submit-version')
     def submit_version(self, request, pk=None):
-        """WF12, WF16, BR25–BR29: تقديم نسخة جديدة من البروبوزل مع التحقق من ملف PDF"""
+        """WF12, WF16, BR25–BR29: تقديم نسخة جديدة من خطة المشروع مع التحقق من ملف PDF"""
         proposal = self.get_object()
         uploaded_file = request.FILES.get('file')
 
@@ -185,12 +333,12 @@ class StudentProposalMVS(GPMSScopedMVS):
         )
         return ResponseHandler.success(
             data=ProposalVersionSerializer(version).data,
-            message=f'تم تقديم النسخة (v{version.version_number}) من البروبوزل بنجاح'
+            message=f'تم تقديم النسخة (v{version.version_number}) من خطة المشروع بنجاح'
         )
 
     @action(detail=True, methods=['post'], url_path='supervisor-review')
     def supervisor_review(self, request, pk=None):
-        """WF14 & BR26–BR29: مراجعة المشرف الأكاديمي المعين للبروبوزل"""
+        """WF14 & BR26–BR29: مراجعة المشرف الأكاديمي المعين لخطة المشروع"""
         proposal = self.get_object()
         version_id = request.data.get('version_id')
         version_qs = proposal.versions.filter(is_deleted=False)
@@ -200,7 +348,7 @@ class StudentProposalMVS(GPMSScopedMVS):
             else version_qs.order_by('-version_number').first()
         )
         if not version:
-            raise ValidationException('لا توجد نسخة بروبوزل مرفوعة للمراجعة.')
+            raise ValidationException('لا توجد نسخة مرفوعة من خطة المشروع للمراجعة.')
 
         decision = request.data.get('decision')
         if not decision:
@@ -225,7 +373,7 @@ class StudentProposalMVS(GPMSScopedMVS):
 
     @action(detail=True, methods=['post'], url_path='chair-decision')
     def chair_decision(self, request, pk=None):
-        """WF15 & BR28–BR29: قرار رئيس القسم النهائي على البروبوزل"""
+        """WF15 & BR28–BR29: قرار رئيس القسم النهائي على خطة المشروع"""
         proposal = self.get_object()
         version_id = request.data.get('version_id')
         version_qs = proposal.versions.filter(is_deleted=False)
@@ -235,7 +383,7 @@ class StudentProposalMVS(GPMSScopedMVS):
             else version_qs.order_by('-version_number').first()
         )
         if not version:
-            raise ValidationException('لا توجد نسخة بروبوزل مرفوعة.')
+            raise ValidationException('لا توجد نسخة مرفوعة من خطة المشروع.')
 
         decision = request.data.get('decision')
         if not decision:
@@ -257,7 +405,7 @@ class StudentProposalMVS(GPMSScopedMVS):
 
     @action(detail=True, methods=['post', 'patch'], url_path='reopen')
     def reopen(self, request, pk=None):
-        """D-16: إعادة فتح بروبوزل مرفوض بقرار مبرر من رئيس القسم أو الإدارة المركزية"""
+        """D-16: إعادة فتح خطة مشروع مرفوضة بقرار مبرر من رئيس القسم أو الإدارة المركزية"""
         proposal = self.get_object()
         reason = request.data.get('reason', '')
         proposal = ProposalService.reopen_rejected_proposal(
@@ -268,7 +416,7 @@ class StudentProposalMVS(GPMSScopedMVS):
         )
         return ResponseHandler.success(
             data=StudentProposalSerializer(proposal).data,
-            message='تم إعادة فتح البروبوزل للسماح برفع نسخة مصححة'
+            message='تم إعادة فتح خطة المشروع للسماح برفع نسخة مصححة'
         )
 
 
@@ -280,15 +428,63 @@ class ProposalVersionMVS(GPMSScopedMVS):
     branch_lookup_field = 'fk_proposal__fk_team__fk_branch_id'
     enable_actions = ['list', 'retrieve', 'filter']
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = getattr(self.request, 'user', None)
+        if not user or not user.is_authenticated:
+            return qs.none()
+
+        if _is_privileged_user(user):
+            return qs
+
+        if _is_student_user(user):
+            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            if not s_dto:
+                return qs.none()
+            return qs.filter(
+                fk_proposal__fk_team__members__fk_student_id=s_dto.student_id,
+                fk_proposal__fk_team__members__is_deleted=False,
+            ).distinct()
+
+        if _is_supervisor_user(user):
+            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            if not emp:
+                return qs.none()
+            return qs.filter(fk_proposal__fk_team__fk_supervisor_employee_id=emp.employee_id)
+
+        roles = GPMSAccessControl.get_user_roles(user)
+        if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
+            headed_sections = GPMSAccessControl.get_chair_section_ids(user)
+            if not headed_sections:
+                return qs.none()
+            return qs.filter(fk_proposal__fk_team__fk_section_id__in=headed_sections)
+
+        if GPMSRoleChoices.R04_UNIVERSITY_ADMIN in roles:
+            return qs
+
+        return qs.none()
+
     @action(detail=True, methods=['get'], url_path='download-file')
     def download_file(self, request, pk=None):
         """
-        تنزيل محمي لملف PDF الخاص بنسخة البروبوزل بعد التحقق من صلاحية الوصول للكائن (BR34):
-        يُسمح فقط لأعضاء الفريق، المشرف المعين، رئيس القسم المختص، مسؤولي الجامعة، أو الإدارة المركزية.
+        تنزيل محمي لملف PDF الخاص بنسخة خطة المشروع بعد التحقق الصارم من صلاحية الوصول للكائن (BR34):
+        يُسمح فقط لأعضاء الفريق، المشرف المعين، رئيس القسم المختص، مسؤولي الجامعة (لنطاقهم)، أو الإدارة المركزية.
+        يُمنع مدخل البيانات (R03) والزائر (R08) والطلاب/المشرفون خارج الفريق.
         """
+        user = request.user
+        roles = GPMSAccessControl.get_user_roles(user)
+        if not _is_privileged_user(user):
+            allowed_download_roles = {
+                GPMSRoleChoices.R04_UNIVERSITY_ADMIN,
+                GPMSRoleChoices.R05_DEPT_HEAD,
+                GPMSRoleChoices.R06_SUPERVISOR,
+                GPMSRoleChoices.R07_STUDENT,
+            }
+            if not roles.intersection(allowed_download_roles):
+                raise PermissionDenied('لا تملك صلاحية تنزيل ملفات خطط المشاريع (BR34).')
+
         version = self.get_object()
         team = version.fk_proposal.fk_team
-        user = request.user
 
         if not _is_privileged_user(user):
             if _is_student_user(user):
@@ -299,17 +495,29 @@ class ProposalVersionMVS(GPMSScopedMVS):
                     is_deleted=False,
                 ).exists()
                 if not is_member:
-                    raise PermissionDenied('لا تملك صلاحية تنزيل ملف بروبوزل لفريق آخر (BR34).')
+                    raise PermissionDenied('لا تملك صلاحية تنزيل ملف خطة مشروع لفريق آخر (BR34).')
             elif _is_supervisor_user(user):
                 emp = UMSIntegrationBridge.get_employee_by_user(user)
                 if not emp or team.fk_supervisor_employee_id != emp.employee_id:
-                    raise PermissionDenied('لا يمكنك تنزيل ملف بروبوزل لفريق غير مسند إليك.')
+                    raise PermissionDenied('لا يمكنك تنزيل ملف خطة مشروع لفريق غير مسند إليك.')
+            elif GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
+                GPMSAccessControl.require_department_head_for_section(
+                    user, team.fk_section_id, branch_id=team.fk_branch_id, team=team
+                )
+            elif GPMSRoleChoices.R04_UNIVERSITY_ADMIN in roles:
+                allowed_branches = GPMSAccessControl.get_user_branch_ids(user)
+                if not allowed_branches or (team.fk_branch_id and team.fk_branch_id not in allowed_branches):
+                    raise PermissionDenied('لا يمكنك تنزيل ملف خطة مشروع خارج نطاق جامعتك.')
 
         if not version.file or not os.path.exists(version.file.path):
-            raise ValidationException('ملف البروبوزل غير متوفر على الخادم.')
+            raise ValidationException('ملف خطة المشروع غير متوفر على الخادم.')
+
+        # QA-018: قراءة الملف داخل سياق مغلق لتفادي بقاء مقبض الملف مفتوحاً على Windows
+        with open(version.file.path, 'rb') as fh:
+            pdf_bytes = fh.read()
 
         return FileResponse(
-            open(version.file.path, 'rb'),
+            io.BytesIO(pdf_bytes),
             content_type='application/pdf',
             as_attachment=True,
             filename=os.path.basename(version.file.name),
@@ -323,3 +531,39 @@ class ProposalReviewMVS(GPMSScopedMVS):
     serializer_class = ProposalReviewSerializer
     branch_lookup_field = 'fk_version__fk_proposal__fk_team__fk_branch_id'
     enable_actions = ['list', 'retrieve', 'filter']
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = getattr(self.request, 'user', None)
+        if not user or not user.is_authenticated:
+            return qs.none()
+
+        if _is_privileged_user(user):
+            return qs
+
+        if _is_student_user(user):
+            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            if not s_dto:
+                return qs.none()
+            return qs.filter(
+                fk_version__fk_proposal__fk_team__members__fk_student_id=s_dto.student_id,
+                fk_version__fk_proposal__fk_team__members__is_deleted=False,
+            ).distinct()
+
+        if _is_supervisor_user(user):
+            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            if not emp:
+                return qs.none()
+            return qs.filter(fk_version__fk_proposal__fk_team__fk_supervisor_employee_id=emp.employee_id)
+
+        roles = GPMSAccessControl.get_user_roles(user)
+        if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
+            headed_sections = GPMSAccessControl.get_chair_section_ids(user)
+            if not headed_sections:
+                return qs.none()
+            return qs.filter(fk_version__fk_proposal__fk_team__fk_section_id__in=headed_sections)
+
+        if GPMSRoleChoices.R04_UNIVERSITY_ADMIN in roles:
+            return qs
+
+        return qs.none()

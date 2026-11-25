@@ -1,116 +1,161 @@
 <template>
-  <div class="team-requests-inbox pa-4 pa-md-6" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
-    <!-- Header -->
+  <div class="team-requests-inbox gpms-page" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
     <GPMSPageHeader
       :title="$t('gpms.requests.title')"
       :description="$t('gpms.requests.description')"
       icon="mdi-inbox-arrow-down"
+      show-refresh
+      :loading="loading"
+      @refresh="fetchData"
     >
-      <template #actions>
-        <v-btn icon="mdi-refresh" :aria-label="$t('gpms.common.refreshData')" variant="tonal" rounded="lg" :loading="loading" @click="fetchData"></v-btn>
-      </template>
       <!-- Main Tabs: Join vs Withdrawal -->
-      <v-divider class="my-4"></v-divider>
-      <v-tabs v-model="activeTab" color="warning" align-tabs="start">
+      <v-tabs v-model="activeTab" color="primary" align-tabs="start" show-arrows density="comfortable" class="mb-3">
         <v-tab value="join" class="font-weight-bold">
-          <v-icon start>mdi-account-plus</v-icon>
+          <v-icon start size="18">mdi-account-plus</v-icon>
           {{ $t('gpms.requests.joinTab') }}
-          <v-chip size="x-small" color="primary" class="ms-2">{{ joinRequests.length }}</v-chip>
+          <v-chip size="x-small" color="primary" variant="tonal" label class="ms-2 font-weight-bold">{{ joinRequests.length }}</v-chip>
         </v-tab>
         <v-tab value="withdrawal" class="font-weight-bold">
-          <v-icon start>mdi-account-minus</v-icon>
+          <v-icon start size="18">mdi-account-minus</v-icon>
           {{ $t('gpms.requests.withdrawalTab') }}
-          <v-chip size="x-small" color="error" class="ms-2">{{ withdrawalRequests.length }}</v-chip>
+          <v-chip size="x-small" color="warning" variant="tonal" label class="ms-2 font-weight-bold">{{ withdrawalRequests.length }}</v-chip>
         </v-tab>
       </v-tabs>
 
-      <!-- Status Filter Chips -->
-      <div class="d-flex align-center ga-2 mt-4">
-        <span class="text-caption font-weight-bold text-medium-emphasis me-2">{{ $t('gpms.requests.statusFilterLabel') }}</span>
-        <v-chip-group v-model="selectedStatus" mandatory color="primary">
-          <v-chip value="all" variant="tonal" class="font-weight-bold">{{ $t('gpms.common.all') }}</v-chip>
-          <v-chip value="1" variant="tonal" color="warning" class="font-weight-bold">{{ $t('gpms.requests.pendingChip') }}</v-chip>
-          <v-chip value="2" variant="tonal" color="success" class="font-weight-bold">{{ $t('gpms.requests.approvedChip') }}</v-chip>
-          <v-chip value="3" variant="tonal" color="error" class="font-weight-bold">{{ $t('gpms.requests.rejectedChip') }}</v-chip>
+      <!-- Status Filter Chips (wrap cleanly on mobile) -->
+      <div class="d-flex flex-wrap align-center ga-2">
+        <span class="text-caption font-weight-bold text-medium-emphasis">{{ $t('gpms.requests.statusFilterLabel') }}</span>
+        <v-chip-group v-model="selectedStatus" mandatory column color="primary" class="req-chip-group">
+          <v-chip value="all" variant="tonal" size="small" label class="font-weight-bold">{{ $t('gpms.common.all') }}</v-chip>
+          <v-chip value="1" variant="tonal" size="small" label color="warning" class="font-weight-bold">{{ $t('gpms.requests.pendingChip') }}</v-chip>
+          <v-chip value="2" variant="tonal" size="small" label color="success" class="font-weight-bold">{{ $t('gpms.requests.approvedChip') }}</v-chip>
+          <v-chip value="3" variant="tonal" size="small" label color="error" class="font-weight-bold">{{ $t('gpms.requests.rejectedChip') }}</v-chip>
         </v-chip-group>
       </div>
     </GPMSPageHeader>
 
+    <!-- Per-source error state (a 403 on one list never hides the other) -->
+    <GPMSErrorState
+      v-if="currentError && !loading"
+      class="mb-4"
+      :title="$t('gpms.requests.fetchErrorTitle')"
+      :message="currentError"
+      :loading="loading"
+      @retry="fetchData"
+    />
+
     <!-- Loading Skeleton -->
     <v-row v-if="loading && currentList.length === 0">
       <v-col cols="12" md="6" v-for="i in 4" :key="i">
-        <v-skeleton-loader type="article, actions" class="rounded-xl border"></v-skeleton-loader>
+        <v-skeleton-loader type="article, actions" class="rounded-lg border"></v-skeleton-loader>
       </v-col>
     </v-row>
 
     <!-- Empty State -->
-    <v-card v-else-if="filteredList.length === 0" class="pa-12 text-center rounded-xl border bg-surface">
-      <v-avatar color="warning" size="80" class="mb-4">
-        <v-icon size="40" color="warning">mdi-inbox-outline</v-icon>
+    <v-card v-else-if="filteredList.length === 0 && !currentError" class="gpms-card pa-10 text-center" elevation="0">
+      <v-avatar color="surface-variant" size="72" class="mb-3">
+        <v-icon size="36" color="primary">mdi-inbox-outline</v-icon>
       </v-avatar>
-      <h3 class="text-h6 font-weight-bold mb-2">{{ $t('gpms.requests.emptyTitle') }}</h3>
-      <p class="text-body-2 text-medium-emphasis">{{ $t('gpms.requests.emptySubtitle') }}</p>
+      <h3 class="text-subtitle-1 font-weight-bold mb-1">{{ $t('gpms.requests.emptyTitle') }}</h3>
+      <p class="text-body-2 text-medium-emphasis mb-0">{{ $t('gpms.requests.emptySubtitle') }}</p>
     </v-card>
 
     <!-- REQUESTS LIST (CARDS) -->
-    <v-row v-else>
+    <v-row v-else-if="filteredList.length > 0">
       <v-col cols="12" md="6" v-for="req in filteredList" :key="req.id">
-        <v-card class="request-card rounded-xl border elevation-1 h-100 d-flex flex-column" hover>
+        <v-card class="request-card gpms-card h-100 d-flex flex-column overflow-hidden" elevation="0">
           <!-- Card Header -->
-          <div class="pa-4 pb-2 d-flex align-center justify-space-between border-b bg-surface-variant">
-            <div class="d-flex align-center ga-2">
-              <v-chip size="small" :color="activeTab === 'join' ? 'warning' : 'red-darken-2'" variant="flat" class="font-weight-bold">
-                {{ activeTab === 'join' ? $t('gpms.requests.joinBadge', { id: req.id }) : $t('gpms.requests.withdrawalBadge', { id: req.id }) }}
-              </v-chip>
-              <span class="text-caption font-weight-bold text-medium-emphasis">
-                {{ req.submitted_at ? req.submitted_at.split(' ')[0] : (req.created_at ? req.created_at.split(' ')[0] : '') }}
-              </span>
-            </div>
+          <div class="pa-4 pb-3 gpms-card-top">
+            <div class="gpms-card-header">
+              <div class="gpms-card-header__start">
+                <v-chip size="small" variant="flat" label class="gpms-id-chip">
+                  {{ activeTab === 'join' ? $t('gpms.requests.joinBadge', { id: req.id }) : $t('gpms.requests.withdrawalBadge', { id: req.id }) }}
+                </v-chip>
+                <span class="text-caption text-medium-emphasis gpms-date">
+                  {{ formatDate(req.submitted_at || req.created_at) }}
+                </span>
+              </div>
 
-            <GPMSStatusBadge domain="request" :value="req.status" />
+              <div class="d-flex flex-wrap align-center ga-2">
+                <v-chip
+                  v-if="activeTab === 'join' && req.status === 1 && req.queue_position"
+                  size="x-small"
+                  :color="req.is_next_in_queue ? 'success' : 'info'"
+                  variant="tonal"
+                  label
+                  class="font-weight-bold"
+                  prepend-icon="mdi-format-list-numbered"
+                >
+                  {{ req.is_next_in_queue ? $t('gpms.requests.queueNext') : $t('gpms.requests.queueLabel', { n: req.queue_position }) }}
+                </v-chip>
+                <GPMSStatusBadge domain="request" :value="req.status" />
+              </div>
+            </div>
           </div>
 
           <!-- Card Content -->
           <v-card-text class="pa-4 flex-grow-1">
             <div class="d-flex align-start ga-3 mb-3">
-              <v-avatar color="surface-variant" size="48">
-                <v-icon color="primary" size="26">mdi-account-school</v-icon>
+              <v-avatar color="primary" variant="tonal" size="42" rounded="lg" class="flex-shrink-0">
+                <v-icon color="primary" size="21">mdi-account-school-outline</v-icon>
               </v-avatar>
-              <div>
+              <div class="min-w-0">
                 <h4 class="text-subtitle-1 font-weight-bold text-on-surface mb-0">
                   {{ req.student_name || (activeTab === 'join' ? $t('gpms.requests.studentFallback', { id: req.fk_student_id }) : $t('gpms.requests.memberFallback', { id: req.fk_member })) }}
                 </h4>
                 <span class="text-caption text-medium-emphasis">
-                  {{ $t('gpms.requests.targetTeam') }} <strong class="text-primary">{{ req.team_label || $t('gpms.requests.teamFallback', { id: req.fk_team }) }}</strong>
+                  {{ $t('gpms.requests.targetTeam') }}
+                  <strong class="text-primary">{{ req.team_label || $t('gpms.requests.teamFallback', { id: req.fk_team }) }}</strong>
                 </span>
               </div>
             </div>
 
             <!-- Statement / Reason -->
-            <div class="pa-3 rounded-lg bg-surface border mb-3">
+            <div class="gpms-inner-panel mb-3">
               <div class="text-caption font-weight-bold text-medium-emphasis mb-1">
-                {{ activeTab === 'join' ? $t('gpms.requests.joinJustification') : $t('gpms.requests.withdrawalReason') }}
+                <v-icon size="14" class="me-1">mdi-account-voice</v-icon>
+                {{ $t('gpms.requests.studentNoteLabel') }}
               </div>
-              <p class="text-body-2 text-on-surface-variant mb-0">
-                {{ req.reason || $t('gpms.requests.defaultReason') }}
+              <p class="text-body-2 text-on-surface mb-0 gpms-wrap-text">
+                {{ req.reason || $t('gpms.requests.noStudentNote') }}
               </p>
             </div>
 
-            <!-- Decision reason if already decided -->
-            <div v-if="req.decision_reason" class="pa-2 rounded bg-surface-variant text-caption text-medium-emphasis">
-              <strong>{{ $t('gpms.requests.decisionNotes') }}</strong> {{ req.decision_reason }}
+            <!-- Decision note (reviewer) — visually separated from the student's note -->
+            <div
+              v-if="req.decision_reason"
+              class="gpms-review-record text-body-2"
+              :class="req.status === 2 ? 'gpms-review-record--success' : 'gpms-review-record--error'"
+            >
+              <v-icon size="18" class="flex-shrink-0">mdi-gavel</v-icon>
+              <div class="min-w-0">
+                <strong class="text-on-surface">{{ $t('gpms.requests.decisionNotes') }}</strong>
+                <span v-if="req.reviewer_name" class="text-caption text-medium-emphasis ms-1">({{ req.reviewer_name }})</span>
+                <div class="gpms-wrap-text">{{ req.decision_reason }}</div>
+              </div>
             </div>
           </v-card-text>
 
-          <v-divider></v-divider>
+          <v-divider />
 
           <!-- Card Actions -->
-          <div class="pa-3 bg-surface d-flex align-center justify-end ga-2">
-            <!-- If Pending: Show Action Buttons -->
+          <div class="pa-3 d-flex align-center justify-end flex-wrap ga-2">
+            <v-btn
+              v-if="req.status === 1 && canCancelRequest(req)"
+              color="warning"
+              variant="tonal"
+              size="small"
+              class="font-weight-bold rounded-lg"
+              prepend-icon="mdi-cancel"
+              :loading="actionLoading"
+              @click="cancelRequest(req)"
+            >
+              {{ $t('gpms.requests.cancelRequestBtn') }}
+            </v-btn>
             <template v-if="req.status === 1 && canDecideRequests">
               <v-btn
                 color="error"
-                variant="outlined"
+                variant="tonal"
                 size="small"
                 class="font-weight-bold rounded-lg"
                 prepend-icon="mdi-close"
@@ -132,72 +177,66 @@
               </v-btn>
             </template>
 
-            <!-- If Already Decided -->
-            <span v-else class="text-caption text-medium-emphasis font-weight-bold">
-              {{ $t('gpms.requests.decidedAt', { date: req.reviewed_at || $t('gpms.requests.previously') }) }}
+            <!-- VQA-023: Unified BiDi-safe ISO date format (YYYY-MM-DD) -->
+            <span v-else class="text-caption text-medium-emphasis font-weight-medium">
+              <template v-if="req.reviewed_at">
+                {{ $t('gpms.requests.decidedAt', { date: '' }).trim() }}
+                <span class="gpms-date">{{ formatDate(req.reviewed_at) }}</span>
+              </template>
+              <template v-else>
+                {{ $t('gpms.requests.decidedAt', { date: $t('gpms.requests.previously') }) }}
+              </template>
             </span>
           </div>
         </v-card>
       </v-col>
     </v-row>
 
-    <!-- REJECT REASON DIALOG -->
-    <v-dialog v-model="rejectDialog" max-width="500">
-      <v-card v-if="selectedRequest" class="rounded-xl" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
-        <v-toolbar color="error" class="text-white px-4">
-          <v-icon class="me-2">mdi-close-circle</v-icon>
-          <v-toolbar-title class="font-weight-bold text-subtitle-1">
-            {{ $t('gpms.requests.rejectDialogTitle', { id: selectedRequest.id }) }}
-          </v-toolbar-title>
-        </v-toolbar>
+    <!-- REJECT REASON DIALOG (OpenSoft Core CustomDialog — VQA-016) -->
+    <custom-dialog
+      v-model="rejectDialog"
+      :title="selectedRequest ? $t('gpms.requests.rejectDialogTitle', { id: selectedRequest.id }) : ''"
+      width="500"
+      height="auto"
+    >
+      <v-textarea
+        v-if="selectedRequest"
+        v-model="rejectReason"
+        :label="$t('gpms.requests.rejectReasonLabel')"
+        variant="outlined"
+        density="compact"
+        rows="3"
+        rounded="lg"
+        :rules="[v => !!v || $t('gpms.requests.rejectReasonRule')]"
+      ></v-textarea>
 
-        <v-card-text class="pa-6">
-          <v-textarea
-            v-model="rejectReason"
-            :label="$t('gpms.requests.rejectReasonLabel')"
-            variant="outlined"
-            density="compact"
-            rows="3"
-            rounded="lg"
-            :rules="[v => !!v || $t('gpms.requests.rejectReasonRule')]"
-          ></v-textarea>
-        </v-card-text>
-
-        <v-divider></v-divider>
-        <v-card-actions class="pa-4 bg-surface d-flex justify-end ga-2">
-          <v-btn variant="plain" @click="rejectDialog = false">{{ $t('gpms.common.cancel') }}</v-btn>
-          <v-btn
-            color="error"
-            variant="flat"
-            class="font-weight-bold px-6"
-            :loading="actionLoading"
-            @click="submitRejectRequest"
-          >
-            {{ $t('gpms.requests.confirmRejectBtn') }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <!-- NOTIFICATION SNACKBAR -->
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000" location="bottom start">
-      {{ snackbar.text }}
-      <template v-slot:actions>
-        <v-btn icon="mdi-close" :aria-label="$t('gpms.common.close')" variant="text" @click="snackbar.show = false"></v-btn>
+      <template #actions>
+        <v-btn variant="text" @click="rejectDialog = false">{{ $t('gpms.common.cancel') }}</v-btn>
+        <v-btn
+          color="error"
+          variant="flat"
+          rounded="lg"
+          class="font-weight-bold px-6"
+          :loading="actionLoading"
+          @click="submitRejectRequest"
+        >
+          {{ $t('gpms.requests.confirmRejectBtn') }}
+        </v-btn>
       </template>
-    </v-snackbar>
+    </custom-dialog>
   </div>
 </template>
 
 <script>
 import GPMSPageHeader from "@/components/gpms/GPMSPageHeader.vue";
 import GPMSStatusBadge from "@/components/gpms/GPMSStatusBadge.vue";
-import GPMSWorkflowTimeline from "@/components/gpms/GPMSWorkflowTimeline.vue";
+import GPMSErrorState from "@/components/gpms/GPMSErrorState.vue";
 import { getStatusMeta } from "@/utils/gpmsStatus";
+import { formatStandardDate, notifyToast } from "@/utils/gpmsI18n";
 import shared from "external-components";
 
 export default {
-  components: { GPMSPageHeader, GPMSStatusBadge, GPMSWorkflowTimeline },
+  components: { GPMSPageHeader, GPMSStatusBadge, GPMSErrorState },
   name: "TeamRequestsInboxView",
   props: {
     initialTab: {
@@ -213,14 +252,25 @@ export default {
       actionLoading: false,
       joinRequests: [],
       withdrawalRequests: [],
+      joinError: "",
+      withdrawalError: "",
+      studentProfile: null,
       rejectDialog: false,
       selectedRequest: null,
       rejectReason: "",
-      snackbar: { show: false, text: "", color: "success" },
     };
   },
+  watch: {
+    initialTab(val) {
+      if (val) this.activeTab = val;
+    },
+  },
   computed: {
+    currentError() {
+      return this.activeTab === "join" ? this.joinError : this.withdrawalError;
+    },
     canDecideRequests() {
+      if (this.studentProfile) return false;
       const authStore = shared.useAuthStore?.();
       const routeKey = this.activeTab === "join" ? "gpms-join-requests" : "gpms-withdrawal-requests";
       return authStore ? authStore.checkPermission("edit", routeKey) : false;
@@ -241,25 +291,69 @@ export default {
     this.fetchData();
   },
   methods: {
+    formatDate(val) {
+      return formatStandardDate(val);
+    },
+    errorText(err) {
+      const status = err?.response?.status;
+      if (status === 403) return this.$t("gpms.requests.forbiddenError");
+      return err?.response?.data?.message || this.$t("gpms.requests.fetchError");
+    },
     async fetchData() {
       this.loading = true;
-      try {
-        const [resJoin, resWithdrawal] = await Promise.all([
-          shared.api.get("gpms/join-request/"),
-          shared.api.get("gpms/withdrawal-request/"),
-        ]);
-        const d1 = resJoin?.data?.data || resJoin?.data?.results || resJoin?.data || [];
-        const d2 = resWithdrawal?.data?.data || resWithdrawal?.data?.results || resWithdrawal?.data || [];
-        this.joinRequests = Array.isArray(d1) ? d1 : [];
-        this.withdrawalRequests = Array.isArray(d2) ? d2 : [];
-      } catch (err) {
-        console.error("Error fetching requests", err);
-        this.showToast(this.$t("gpms.requests.fetchError"), "error");
-      } finally {
-        this.loading = false;
+      this.joinError = "";
+      this.withdrawalError = "";
+      // Independent fetches: a 403 on one list must never break the other.
+      const [resJoin, resWithdrawal, resLookups] = await Promise.allSettled([
+        shared.api.get("gpms/join-request/"),
+        shared.api.get("gpms/withdrawal-request/"),
+        this.studentProfile ? Promise.resolve(null) : shared.api.get("gpms/ums-lookups/"),
+      ]);
+      const pick = (r) => {
+        const v = r.value;
+        const d = v?.data?.data || v?.data?.results || v?.data || [];
+        return Array.isArray(d) ? d : [];
+      };
+      if (resJoin.status === "fulfilled") {
+        this.joinRequests = pick(resJoin);
+      } else {
+        this.joinRequests = [];
+        this.joinError = this.errorText(resJoin.reason);
       }
+      if (resWithdrawal.status === "fulfilled") {
+        this.withdrawalRequests = pick(resWithdrawal);
+      } else {
+        this.withdrawalRequests = [];
+        this.withdrawalError = this.errorText(resWithdrawal.reason);
+      }
+      if (resLookups.status === "fulfilled" && resLookups.value) {
+        this.studentProfile = resLookups.value?.data?.data?.current_user?.student_profile || null;
+      }
+      this.loading = false;
     },
-    async approveRequest(req) {
+    canCancelRequest(req) {
+      // Only students (or the central roles) may cancel; the backend enforces ownership.
+      if (!this.studentProfile) return false;
+      if (this.activeTab === "join" && req.fk_student_id != null && this.studentProfile.student_id != null) {
+        return Number(req.fk_student_id) === Number(this.studentProfile.student_id);
+      }
+      return true;
+    },
+    async cancelRequest(req) {
+      this.actionLoading = true;
+      const endpoint = this.activeTab === "join"
+        ? `gpms/join-request/${req.id}/cancel/`
+        : `gpms/withdrawal-request/${req.id}/cancel/`;
+      try {
+        await shared.api.post(endpoint, {});
+        this.showToast(this.$t("gpms.requests.cancelSuccess"), "info");
+        await this.fetchData();
+      } catch (err) {
+        this.showToast(err?.response?.data?.message || this.$t("gpms.requests.cancelError"), "error");
+      } finally {
+        this.actionLoading = false;
+      }
+    },    async approveRequest(req) {
       this.actionLoading = true;
       const endpoint = this.activeTab === "join" ? `gpms/join-request/${req.id}/approve/` : `gpms/withdrawal-request/${req.id}/approve/`;
       try {
@@ -306,21 +400,24 @@ export default {
       return getStatusMeta("request", Number(status)).color;
     },
     showToast(text, color = "success") {
-      this.snackbar.text = text;
-      this.snackbar.color = color;
-      this.snackbar.show = true;
+      notifyToast(text, color);
     },
   },
 };
 </script>
 
 <style scoped>
-.request-card {
-  transition: all 0.2s ease-in-out;
-  }
+.min-w-0 {
+  min-width: 0;
+}
 
-.request-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.12) !important;
+.gpms-wrap-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.req-chip-group :deep(.v-slide-group__content) {
+  flex-wrap: wrap !important;
+  gap: 6px;
 }
 </style>

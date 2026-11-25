@@ -1,36 +1,40 @@
 <template>
-  <div class="gpms-system-settings pa-4 pa-md-6" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
-    <!-- رأس الصفحة -->
+  <div class="gpms-system-settings gpms-page" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
     <GPMSPageHeader
       :title="$t('gpms.settings.title')"
       :description="$t('gpms.settings.description')"
       icon="mdi-tune-variant"
       show-refresh
       :loading="loading"
-      @refresh="fetchSettings"
+      @refresh="retryLoad"
     >
       <template #actions>
         <v-btn
           v-if="canEditSettings"
-          color="primary"
-          variant="flat"
+          :color="!loadError && hasLoadedSettings && dirtyCount > 0 ? 'primary' : 'secondary'"
+          :variant="!loadError && hasLoadedSettings && dirtyCount > 0 ? 'flat' : 'tonal'"
           rounded="lg"
-          class="font-weight-bold px-5"
+          size="small"
+          class="font-weight-bold px-4 settings-save-btn"
           prepend-icon="mdi-content-save-check-outline"
-          :disabled="dirtyCount === 0"
+          :disabled="loadError || !hasLoadedSettings || dirtyCount === 0"
           :loading="savingAll"
           @click="saveAllChanges"
         >
           {{ $t('gpms.settings.saveAllBtn') }}
-          <v-chip v-if="dirtyCount > 0" size="x-small" color="white" variant="flat" class="ms-2 text-primary font-weight-black">
+          <v-chip
+            v-if="!loadError && hasLoadedSettings && dirtyCount > 0"
+            size="x-small"
+            color="white"
+            variant="flat"
+            class="ms-2 text-primary font-weight-black"
+          >
             {{ dirtyCount }}
           </v-chip>
         </v-btn>
       </template>
-    </GPMSPageHeader>
 
-    <!-- شريط اختيار نطاق الإعدادات (عام / خاص بكلية) -->
-    <v-card class="mb-5 pa-4 rounded-xl border bg-surface" elevation="0">
+      <!-- Scope selector integrated directly into open header -->
       <v-row align="center" dense>
         <v-col cols="12" md="5">
           <v-select
@@ -41,254 +45,262 @@
             :label="$t('gpms.settings.scopeLabel')"
             prepend-inner-icon="mdi-domain"
             variant="outlined"
-            density="comfortable"
+            density="compact"
             rounded="lg"
             hide-details
+            :disabled="loading"
             @update:model-value="onBranchChange"
           ></v-select>
         </v-col>
         <v-col cols="12" md="7">
-          <v-alert
-            :type="selectedBranchId ? 'info' : 'success'"
-            variant="tonal"
-            density="compact"
-            rounded="lg"
-            class="mb-0 text-body-2"
+          <div
+            class="gpms-review-record text-body-2"
+            :class="selectedBranchId ? 'gpms-review-record--info' : 'gpms-review-record--success'"
           >
-            <template v-if="selectedBranchId">
-              <strong>{{ $t('gpms.settings.branchModeTitle') }}</strong>
-              {{ $t('gpms.settings.branchModeDesc', { branch: selectedBranchName }) }}
-            </template>
-            <template v-else>
-              <strong>{{ $t('gpms.settings.globalModeTitle') }}</strong>
-              {{ $t('gpms.settings.globalModeDesc') }}
-            </template>
-          </v-alert>
+            <v-icon size="18" :color="selectedBranchId ? 'info' : 'success'" class="flex-shrink-0">
+              {{ selectedBranchId ? 'mdi-domain' : 'mdi-check-circle-outline' }}
+            </v-icon>
+            <div>
+              <template v-if="selectedBranchId">
+                <strong class="text-on-surface">{{ $t('gpms.settings.branchModeTitle') }}</strong>
+                <span class="ms-1 text-medium-emphasis">{{ $t('gpms.settings.branchModeDesc', { branch: selectedBranchName }) }}</span>
+              </template>
+              <template v-else>
+                <strong class="text-on-surface">{{ $t('gpms.settings.globalModeTitle') }}</strong>
+                <span class="ms-1 text-medium-emphasis">{{ $t('gpms.settings.globalModeDesc') }}</span>
+              </template>
+            </div>
+          </div>
         </v-col>
       </v-row>
-    </v-card>
+    </GPMSPageHeader>
 
-    <!-- تحميل -->
-    <v-row v-if="loading && !initialized">
+    <!-- Loading -->
+    <v-row v-if="loading && !hasLoadedSettings && !loadError">
       <v-col cols="12" md="6" v-for="i in 4" :key="i">
-        <v-skeleton-loader type="article, actions" class="rounded-xl border"></v-skeleton-loader>
+        <v-skeleton-loader type="article, actions" class="rounded-lg border"></v-skeleton-loader>
       </v-col>
     </v-row>
 
-    <!-- أقسام الإعدادات -->
-    <v-row v-else>
-      <v-col cols="12" lg="6" v-for="section in sectionsConfig" :key="section.id">
-        <v-card class="rounded-xl border bg-surface h-100 d-flex flex-column" elevation="1">
-          <!-- عنوان القسم -->
-          <div class="pa-4 border-b d-flex align-center justify-space-between bg-surface-variant">
-            <div class="d-flex align-center ga-3">
-              <v-avatar :color="section.color" variant="tonal" size="42" rounded="lg">
-                <v-icon :color="section.color" size="24">{{ section.icon }}</v-icon>
+    <!-- Error State (NEVER display fake hardcoded defaults when fetch fails) -->
+    <GPMSErrorState
+      v-else-if="loadError"
+      :title="$t('gpms.settings.errorTitle')"
+      :message="$t('gpms.settings.fetchError')"
+      :loading="loading"
+      @retry="retryLoad"
+    />
+
+    <!-- Settings Sections -->
+    <template v-else-if="hasLoadedSettings">
+      <v-row>
+        <v-col cols="12" lg="6" v-for="section in sectionsConfig" :key="section.id">
+          <v-card class="gpms-card h-100 d-flex flex-column" elevation="0">
+            <!-- Section Header -->
+            <div class="pa-4 border-b d-flex align-center ga-3">
+              <v-avatar :color="section.color" variant="tonal" size="38" rounded="lg" class="flex-shrink-0">
+                <v-icon :color="section.color" size="20">{{ section.icon }}</v-icon>
               </v-avatar>
-              <div>
-                <h2 class="text-subtitle-1 font-weight-black mb-0">{{ $t(`gpms.settings.sections.${section.id}.title`) }}</h2>
+              <div class="min-w-0">
+                <h2 class="text-subtitle-1 font-weight-bold mb-0">{{ $t(`gpms.settings.sections.${section.id}.title`) }}</h2>
                 <div class="text-caption text-medium-emphasis">{{ $t(`gpms.settings.sections.${section.id}.subtitle`) }}</div>
               </div>
             </div>
-          </div>
 
-          <!-- عناصر الإعدادات داخل القسم -->
-          <v-card-text class="pa-4 flex-grow-1">
-            <div
-              v-for="(item, idx) in section.items"
-              :key="item.key"
-              :class="[
-                'setting-item pa-3 rounded-lg border',
-                idx < section.items.length - 1 ? 'mb-3' : '',
-                isDirty(item.key) ? 'border-warning' : '',
-              ]"
-            >
-              <div class="d-flex align-start justify-space-between ga-2 mb-2 flex-wrap">
-                <div class="flex-grow-1">
-                  <div class="d-flex align-center flex-wrap ga-2">
-                    <span class="text-body-1 font-weight-bold">{{ $t(`gpms.settings.items.${item.key}.label`) }}</span>
-                    <v-chip
-                      v-if="selectedBranchId"
-                      size="x-small"
-                      :color="isBranchOverride(item.key) ? 'primary' : 'secondary'"
-                      variant="tonal"
-                      class="font-weight-bold"
-                    >
-                      {{ isBranchOverride(item.key) ? $t('gpms.settings.customForCollege') : $t('gpms.settings.inheritedFromGlobal') }}
-                    </v-chip>
-                    <v-chip
-                      v-if="isDirty(item.key)"
-                      size="x-small"
-                      color="warning"
-                      variant="flat"
-                      class="font-weight-bold"
-                    >
-                      {{ $t('gpms.settings.unsavedChange') }}
-                    </v-chip>
+            <!-- Section Items -->
+            <v-card-text class="pa-4 flex-grow-1">
+              <div
+                v-for="(item, idx) in section.items"
+                :key="item.key"
+                :class="[
+                  'setting-item py-3',
+                  idx < section.items.length - 1 ? 'border-b' : '',
+                  isDirty(item.key) ? 'setting-item--dirty px-3 rounded-lg' : '',
+                ]"
+              >
+                <div class="d-flex align-start justify-space-between ga-2 mb-2 flex-wrap">
+                  <div class="flex-grow-1 min-w-0">
+                    <div class="d-flex align-center flex-wrap ga-2">
+                      <span class="text-body-2 font-weight-bold text-on-surface">{{ $t(`gpms.settings.items.${item.key}.label`) }}</span>
+                      <v-chip
+                        v-if="selectedBranchId"
+                        size="x-small"
+                        :color="isBranchOverride(item.key) ? 'primary' : 'secondary'"
+                        variant="tonal"
+                        label
+                        class="font-weight-bold"
+                      >
+                        {{ isBranchOverride(item.key) ? $t('gpms.settings.customForCollege') : $t('gpms.settings.inheritedFromGlobal') }}
+                      </v-chip>
+                      <v-chip
+                        v-if="isDirty(item.key)"
+                        size="x-small"
+                        color="warning"
+                        variant="tonal"
+                        label
+                        class="font-weight-bold"
+                      >
+                        {{ $t('gpms.settings.unsavedChange') }}
+                      </v-chip>
+                    </div>
+                    <p class="text-caption text-medium-emphasis mt-1 mb-0">
+                      {{ $t(`gpms.settings.items.${item.key}.help`) }}
+                    </p>
                   </div>
-                  <p class="text-caption text-medium-emphasis mt-1 mb-0">
-                    {{ $t(`gpms.settings.items.${item.key}.help`) }}
-                  </p>
+
+                  <!-- Per-item Save/Undo -->
+                  <div v-if="canEditSettings && isDirty(item.key)" class="d-flex align-center ga-1 flex-shrink-0">
+                    <v-btn
+                      size="small"
+                      color="primary"
+                      variant="flat"
+                      rounded="lg"
+                      class="font-weight-bold"
+                      prepend-icon="mdi-check"
+                      :loading="savingKey === item.key"
+                      @click="saveSingleSetting(item)"
+                    >
+                      {{ $t('gpms.common.save') }}
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="text"
+                      icon="mdi-undo"
+                      :aria-label="$t('gpms.settings.undoTitle')"
+                      :title="$t('gpms.settings.undoTitle')"
+                      @click="resetSingleSetting(item.key)"
+                    />
+                  </div>
                 </div>
 
-                <!-- زر حفظ فردي عند التعديل -->
-                <div class="d-flex align-center ga-1">
-                  <v-btn
-                    v-if="canEditSettings && isDirty(item.key)"
-                    size="small"
-                    color="primary"
-                    variant="flat"
+                <!-- 1. Boolean Switch -->
+                <div v-if="item.type === 'boolean'" class="mt-2 gpms-inner-panel d-flex align-center justify-space-between py-2">
+                  <span class="text-body-2 font-weight-bold" :class="draftValues[item.key] ? 'text-success' : 'text-error'">
+                    <v-icon size="17" class="me-1">
+                      {{ draftValues[item.key] ? 'mdi-check-circle-outline' : 'mdi-close-circle-outline' }}
+                    </v-icon>
+                    {{ draftValues[item.key] ? $t(`gpms.settings.items.${item.key}.trueLabel`) : $t(`gpms.settings.items.${item.key}.falseLabel`) }}
+                  </span>
+                  <v-switch
+                    v-model="draftValues[item.key]"
+                    color="success"
+                    hide-details
+                    density="compact"
+                    inset
+                    :disabled="!canEditSettings"
+                  ></v-switch>
+                </div>
+
+                <!-- 2. Number Input -->
+                <div v-else-if="item.type === 'number'" class="mt-2">
+                  <v-text-field
+                    v-model.number="draftValues[item.key]"
+                    type="number"
+                    :min="item.min"
+                    :max="item.max"
+                    :step="item.step || 1"
+                    :suffix="$t(`gpms.settings.units.${item.unitKey}`)"
+                    variant="outlined"
+                    density="compact"
                     rounded="lg"
-                    class="font-weight-bold"
-                    prepend-icon="mdi-check"
-                    :loading="savingKey === item.key"
-                    @click="saveSingleSetting(item)"
-                  >
-                    {{ $t('gpms.common.save') }}
-                  </v-btn>
-                  <v-btn
-                    v-if="canEditSettings && isDirty(item.key)"
-                    size="small"
-                    variant="text"
-                    icon="mdi-undo"
-                    :title="$t('gpms.settings.undoTitle')"
-                    @click="resetSingleSetting(item.key)"
-                  ></v-btn>
+                    hide-details="auto"
+                    :hint="$t('gpms.settings.allowedRangeHint', { min: item.min, max: item.max, unit: $t(`gpms.settings.units.${item.unitKey}`) })"
+                    :disabled="!canEditSettings"
+                  ></v-text-field>
+                </div>
+
+                <!-- 3. Academic Year ID Select -->
+                <div v-else-if="item.type === 'academic_year_id'" class="mt-2">
+                  <v-select
+                    v-model="draftValues[item.key]"
+                    :items="academicYearOptions"
+                    item-title="title"
+                    item-value="value"
+                    :label="$t('gpms.settings.approvedAcademicYearLabel')"
+                    variant="outlined"
+                    density="compact"
+                    rounded="lg"
+                    hide-details
+                    :disabled="!canEditSettings"
+                  ></v-select>
+                </div>
+
+                <!-- 4. Active Academic Year Object -->
+                <div v-else-if="item.type === 'academic_year_obj' && draftValues[item.key]" class="mt-2">
+                  <v-row dense>
+                    <v-col cols="12" sm="5">
+                      <v-text-field
+                        v-model="draftValues[item.key].year"
+                        :label="$t('gpms.settings.academicYearInputLabel')"
+                        variant="outlined"
+                        density="compact"
+                        rounded="lg"
+                        hide-details
+                        :disabled="!canEditSettings"
+                      ></v-text-field>
+                    </v-col>
+                    <v-col cols="12" sm="4">
+                      <v-select
+                        v-model="draftValues[item.key].semester"
+                        :items="semesterOptions"
+                        item-title="title"
+                        item-value="value"
+                        :label="$t('gpms.settings.semesterLabel')"
+                        variant="outlined"
+                        density="compact"
+                        rounded="lg"
+                        hide-details
+                        :disabled="!canEditSettings"
+                      ></v-select>
+                    </v-col>
+                    <v-col cols="12" sm="3" class="d-flex align-center justify-sm-end">
+                      <v-switch
+                        v-model="draftValues[item.key].is_active"
+                        :label="draftValues[item.key].is_active ? $t('gpms.settings.active') : $t('gpms.settings.stopped')"
+                        color="success"
+                        density="compact"
+                        hide-details
+                        inset
+                        :disabled="!canEditSettings"
+                      ></v-switch>
+                    </v-col>
+                  </v-row>
                 </div>
               </div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
 
-              <!-- 1. حقل منطقي (Switch) -->
-              <div v-if="item.type === 'boolean'" class="mt-2 d-flex align-center justify-space-between px-2 py-1 rounded bg-surface-variant">
-                <span class="text-body-2 font-weight-bold" :class="draftValues[item.key] ? 'text-success' : 'text-error'">
-                  <v-icon size="18" class="me-1">
-                    {{ draftValues[item.key] ? 'mdi-check-circle' : 'mdi-close-circle' }}
-                  </v-icon>
-                  {{ draftValues[item.key] ? $t(`gpms.settings.items.${item.key}.trueLabel`) : $t(`gpms.settings.items.${item.key}.falseLabel`) }}
-                </span>
-                <v-switch
-                  v-model="draftValues[item.key]"
-                  color="success"
-                  hide-details
-                  density="compact"
-                  inset
-                  :disabled="!canEditSettings"
-                ></v-switch>
-              </div>
-
-              <!-- 2. حقل رقمي مع وحدة واضحة -->
-              <div v-else-if="item.type === 'number'" class="mt-2">
-                <v-text-field
-                  v-model.number="draftValues[item.key]"
-                  type="number"
-                  :min="item.min"
-                  :max="item.max"
-                  :step="item.step || 1"
-                  :suffix="$t(`gpms.settings.units.${item.unitKey}`)"
-                  variant="outlined"
-                  density="compact"
-                  rounded="lg"
-                  hide-details="auto"
-                  :hint="$t('gpms.settings.allowedRangeHint', { min: item.min, max: item.max, unit: $t(`gpms.settings.units.${item.unitKey}`) })"
-                  :disabled="!canEditSettings"
-                ></v-text-field>
-              </div>
-
-              <!-- 3. اختيار السنة الأكاديمية من UMS -->
-              <div v-else-if="item.type === 'academic_year_id'" class="mt-2">
-                <v-select
-                  v-model="draftValues[item.key]"
-                  :items="academicYearOptions"
-                  item-title="title"
-                  item-value="value"
-                  :label="$t('gpms.settings.approvedAcademicYearLabel')"
-                  variant="outlined"
-                  density="compact"
-                  rounded="lg"
-                  hide-details
-                  :disabled="!canEditSettings"
-                ></v-select>
-              </div>
-
-              <!-- 4. كائن السنة الأكاديمية النشطة -->
-              <div v-else-if="item.type === 'academic_year_obj'" class="mt-2">
-                <v-row dense>
-                  <v-col cols="12" sm="5">
-                    <v-text-field
-                      v-model="draftValues[item.key].year"
-                      :label="$t('gpms.settings.academicYearInputLabel')"
-                      variant="outlined"
-                      density="compact"
-                      rounded="lg"
-                      hide-details
-                      :disabled="!canEditSettings"
-                    ></v-text-field>
-                  </v-col>
-                  <v-col cols="12" sm="4">
-                    <v-select
-                      v-model="draftValues[item.key].semester"
-                      :items="semesterOptions"
-                      item-title="title"
-                      item-value="value"
-                      :label="$t('gpms.settings.semesterLabel')"
-                      variant="outlined"
-                      density="compact"
-                      rounded="lg"
-                      hide-details
-                      :disabled="!canEditSettings"
-                    ></v-select>
-                  </v-col>
-                  <v-col cols="12" sm="3" class="d-flex align-center justify-end">
-                    <v-switch
-                      v-model="draftValues[item.key].is_active"
-                      :label="draftValues[item.key].is_active ? $t('gpms.settings.active') : $t('gpms.settings.stopped')"
-                      color="success"
-                      density="compact"
-                      hide-details
-                      inset
-                      :disabled="!canEditSettings"
-                    ></v-switch>
-                  </v-col>
-                </v-row>
-              </div>
-            </div>
-          </v-card-text>
-        </v-card>
-      </v-col>
-    </v-row>
-
-    <!-- تنبيه سجل التدقيق -->
-    <v-alert
-      type="info"
-      variant="tonal"
-      rounded="xl"
-      class="mt-5 text-caption"
-      icon="mdi-shield-check-outline"
-    >
-      {{ $t('gpms.settings.auditNotice') }}
-    </v-alert>
-
-    <!-- إشعارات -->
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3500" location="bottom start">
-      {{ snackbar.text }}
-      <template v-slot:actions>
-        <v-btn icon="mdi-close" :aria-label="$t('gpms.common.close')" variant="text" @click="snackbar.show = false"></v-btn>
-      </template>
-    </v-snackbar>
+      <!-- Audit Notice -->
+      <v-alert
+        type="info"
+        variant="tonal"
+        rounded="lg"
+        density="comfortable"
+        class="mt-5 text-caption"
+        icon="mdi-shield-check-outline"
+      >
+        {{ $t('gpms.settings.auditNotice') }}
+      </v-alert>
+    </template>
   </div>
 </template>
 
 <script>
+import GPMSErrorState from "@/components/gpms/GPMSErrorState.vue";
 import GPMSPageHeader from "@/components/gpms/GPMSPageHeader.vue";
-import { pickLocalized } from "@/utils/gpmsI18n";
+import { notifyToast, pickLocalized } from "@/utils/gpmsI18n";
 import shared from "external-components";
 
 export default {
   name: "SystemSettingsView",
-  components: { GPMSPageHeader },
+  components: { GPMSErrorState, GPMSPageHeader },
   data() {
     return {
       loading: false,
-      initialized: false,
+      loadError: false,
+      hasLoadedSettings: false,
       savingAll: false,
       savingKey: null,
       selectedBranchId: null,
@@ -296,20 +308,7 @@ export default {
       academicYearsList: [],
       rawSettings: [],
       originalValues: {},
-      draftValues: {
-        MIN_TEAM_MEMBERS_LIMIT: 2,
-        MAX_TEAM_MEMBERS_LIMIT: 5,
-        MAX_TEAM_CAPACITY_DEFAULT: 5,
-        ALLOW_CROSS_SPECIALIZATION: true,
-        PROPOSAL_SUBMISSION_OPEN: true,
-        REQUIRE_SUPERVISOR_APPROVAL: true,
-        PROPOSAL_MAX_FILE_SIZE_MB: 10,
-        EVALUATION_PASSING_SCORE: 60,
-        WITHDRAWAL_WINDOW_DAYS: 14,
-        WITHDRAWAL_LOCK_PHASE_ORDER: 2,
-        CURRENT_ACADEMIC_YEAR_ID: 2026,
-        CURRENT_ACADEMIC_YEAR: { year: "2026/2027", semester: 1, is_active: true },
-      },
+      draftValues: {},
       sectionsConfig: [
         {
           id: "teams",
@@ -325,7 +324,7 @@ export default {
         {
           id: "proposals",
           icon: "mdi-file-check-outline",
-          color: "secondary",
+          color: "info",
           items: [
             { key: "PROPOSAL_SUBMISSION_OPEN", type: "boolean", defaultVal: true },
             { key: "REQUIRE_SUPERVISOR_APPROVAL", type: "boolean", defaultVal: true },
@@ -352,7 +351,6 @@ export default {
           ],
         },
       ],
-      snackbar: { show: false, text: "", color: "success" },
     };
   },
   computed: {
@@ -384,15 +382,17 @@ export default {
       if (this.academicYearsList.length) {
         return this.academicYearsList.map((y) => ({ title: `${y.label} (${y.id})`, value: Number(y.id) }));
       }
-      return [
-        { title: "2026/2027 (2026)", value: 2026 },
-        { title: "2025/2026 (2025)", value: 2025 },
-      ];
+      const currentVal = this.draftValues?.CURRENT_ACADEMIC_YEAR_ID;
+      if (currentVal !== undefined && currentVal !== null) {
+        return [{ title: String(currentVal), value: Number(currentVal) }];
+      }
+      return [];
     },
     allItemsFlat() {
       return this.sectionsConfig.flatMap((s) => s.items);
     },
     dirtyItems() {
+      if (this.loadError || !this.hasLoadedSettings) return [];
       return this.allItemsFlat.filter((item) => this.isDirty(item.key));
     },
     dirtyCount() {
@@ -417,11 +417,18 @@ export default {
         await this.fetchSettings();
       } finally {
         this.loading = false;
-        this.initialized = true;
+      }
+    },
+    async retryLoad() {
+      if (!this.branchesList.length && !this.academicYearsList.length) {
+        await this.loadInitialData();
+      } else {
+        await this.fetchSettings();
       }
     },
     async fetchSettings() {
       this.loading = true;
+      this.loadError = false;
       try {
         const params = { page_size: 100 };
         if (this.selectedBranchId) {
@@ -432,8 +439,15 @@ export default {
         const res = await shared.api.get("gpms/system-setting/", { params });
         this.rawSettings = this.extractList(res);
         this.hydrateValues();
+        this.hasLoadedSettings = true;
+        this.loadError = false;
       } catch (err) {
         console.error("Error fetching settings", err);
+        this.loadError = true;
+        this.hasLoadedSettings = false;
+        this.rawSettings = [];
+        this.draftValues = {};
+        this.originalValues = {};
         this.showToast(this.$t("gpms.settings.fetchError"), "error");
       } finally {
         this.loading = false;
@@ -493,6 +507,7 @@ export default {
       this.originalValues = nextOrig;
     },
     isDirty(key) {
+      if (this.loadError || !this.hasLoadedSettings) return false;
       return JSON.stringify(this.draftValues[key]) !== JSON.stringify(this.originalValues[key]);
     },
     resetSingleSetting(key) {
@@ -556,6 +571,7 @@ export default {
       return true;
     },
     async saveSingleSetting(item) {
+      if (this.loadError || !this.hasLoadedSettings) return;
       this.savingKey = item.key;
       const label = this.$t(`gpms.settings.items.${item.key}.label`);
       try {
@@ -572,7 +588,7 @@ export default {
       }
     },
     async saveAllChanges() {
-      if (!this.dirtyItems.length) return;
+      if (this.loadError || !this.hasLoadedSettings || !this.dirtyItems.length) return;
       this.savingAll = true;
       try {
         let saved = 0;
@@ -591,19 +607,27 @@ export default {
       }
     },
     showToast(text, color = "success") {
-      this.snackbar.text = text;
-      this.snackbar.color = color;
-      this.snackbar.show = true;
+      notifyToast(text, color);
     },
   },
 };
 </script>
 
 <style scoped>
-.setting-item {
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+.min-w-0 {
+  min-width: 0;
 }
-.border-warning {
-  border-color: rgb(var(--v-theme-warning)) !important;
+
+.setting-item {
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.setting-item--dirty {
+  background: rgba(var(--v-theme-warning), 0.06);
+  border: 1px solid rgba(var(--v-theme-warning), 0.26);
+}
+
+.settings-save-btn.v-btn--disabled {
+  opacity: 0.72;
 }
 </style>

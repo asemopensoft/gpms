@@ -9,18 +9,16 @@ from decouple import config
 CACHE_TYPE = config('CACHE_TYPE', default='memory')
 
 if CACHE_TYPE == 'redis':
-    # استخدام Redis للإنتاج
+    # استخدام Redis للإنتاج عبر المحرك المدمج في Django (دون خيار CLIENT_CLASS الخاص بـ django_redis فقط)
     REDIS_HOST = config('REDIS_HOST', default='localhost')
     REDIS_PORT = config('REDIS_PORT', default='6379')
     REDIS_DB = config('REDIS_CACHE_DB', default='1')
-    
+    REDIS_URL = config('REDIS_URL', default=f'redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}')
+
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-            'LOCATION': f'redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}',
-            'OPTIONS': {
-                'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-            },
+            'LOCATION': REDIS_URL,
             'KEY_PREFIX': config('CACHE_KEY_PREFIX', default='gpms'),
             'TIMEOUT': config('CACHE_TIMEOUT', default=300, cast=int),
         },

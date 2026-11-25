@@ -27,12 +27,17 @@ PROCESS_PARENT_MAP = {
 
 
 def group_process_screens(apps, schema_editor):
+    System = apps.get_model('screens', 'System')
     Screen = apps.get_model('screens', 'Screen')
+
+    sys1 = System.objects.filter(id=1).first() or System.objects.first()
+    if not sys1:
+        return
 
     parents = {
         sc.route: sc
         for sc in Screen.objects.filter(
-            fk_default_system_id=1,
+            fk_default_system_id=sys1.id,
             route__in=set(PROCESS_PARENT_MAP.values()),
             is_deleted=False,
         )
@@ -43,7 +48,7 @@ def group_process_screens(apps, schema_editor):
         parent_sc = parents.get(parent_route)
         if not parent_sc:
             continue
-        sc = Screen.objects.filter(view=view_name, fk_default_system_id=1, is_deleted=False).first()
+        sc = Screen.objects.filter(view=view_name, fk_default_system_id=sys1.id, is_deleted=False).first()
         if sc:
             sc.fk_parent_screen = parent_sc
             sc.screen_type = 2  # PROCESS

@@ -1,45 +1,336 @@
 /*
- * GPMS — Global Color & Theme Safety Layer
- * Ensures all GPMS page cards and containers inherit Vuetify theme colors correctly.
- * Never hardcode hex values here — always use CSS custom properties.
+ * GPMS — Unified Visual Rhythm & OpenSoft Core Theme Layer
+ * Uses OpenSoft Core CSS custom properties and Vuetify theme tokens exclusively.
+ * Never hardcode brand hex values here.
  */
 
 /* ─────────────────────────────────────────────────────────
-   Card backgrounds: rely on Vuetify surface tokens
+   GPMS Page Root — lives directly inside Core .sneat-content-card-pro
+   (No duplicate outer pa-4 pa-md-6 padding)
+   ───────────────────────────────────────────────────────── */
+.gpms-page {
+  color: rgba(var(--v-theme-on-surface), 0.87);
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+.gpms-page .v-row {
+  max-width: 100%;
+}
+
+.gpms-page .v-col {
+  min-width: 0;
+}
+
+.gpms-page .v-card,
+.gpms-page .v-alert,
+.gpms-page .gpms-card,
+.gpms-page .gpms-inner-panel,
+.gpms-page .gpms-review-record {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.gpms-page .v-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.gpms-page .v-chip {
+  max-width: 100%;
+}
+
+.gpms-page .v-chip__content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Vibrant Institutional Card Surfaces (Aligned with UMS & Portal)
+   Soft primary-tinted border + subtle luminous elevation
    ───────────────────────────────────────────────────────── */
 .criterion-card,
 .portfolio-card,
 .phase-card,
 .step-card,
 .dashboard-card,
+.project-card,
+.team-card,
+.request-card,
 .gpms-card {
   background-color: rgb(var(--v-theme-surface)) !important;
   color: rgba(var(--v-theme-on-surface), 0.87) !important;
-  transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+  border: 1px solid rgba(var(--v-theme-primary), 0.13) !important;
+  border-radius: var(--radius-xl, 14px) !important;
+  box-shadow:
+    0 2px 6px -1px rgba(var(--v-theme-primary), 0.05),
+    0 1px 3px rgba(15, 23, 42, 0.04) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
-.criterion-card:hover,
+.project-card:hover,
+.team-card:hover,
+.request-card:hover,
 .portfolio-card:hover,
-.phase-card:hover,
-.step-card:hover,
-.dashboard-card:hover,
-.gpms-card:hover {
+.criterion-card:hover,
+.phase-card:hover {
+  border-color: rgba(var(--v-theme-primary), 0.3) !important;
+  box-shadow:
+    0 8px 20px -6px rgba(var(--v-theme-primary), 0.13),
+    0 2px 6px rgba(15, 23, 42, 0.04) !important;
+}
+
+/* Clean flat tinted card top header band (matches OpenSoft Core DataTable header — zero gradient wash) */
+.gpms-card-top {
+  background-color: rgba(var(--v-theme-primary), 0.045);
+  border-bottom: 1px solid rgba(var(--v-theme-primary), 0.1) !important;
+}
+
+/* Restrained hover lift on genuinely clickable interactive cards */
+.gpms-card--interactive {
+  cursor: pointer;
+}
+
+.gpms-card--interactive:hover {
+  border-color: rgba(var(--v-theme-primary), 0.45) !important;
+  box-shadow: 0 10px 24px -8px rgba(var(--v-theme-primary), 0.18) !important;
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.12) !important;
+}
+
+.gpms-card--interactive:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+.gpms-card--active-phase {
+  border-color: rgba(var(--v-theme-primary), 0.48) !important;
+  background-color: rgb(var(--v-theme-surface)) !important;
+  box-shadow: 0 0 0 1px rgba(var(--v-theme-primary), 0.16) !important;
 }
 
 /* ─────────────────────────────────────────────────────────
-   Inner surface-variant panels inside cards
+   Card Header Row — wrap-safe, zero badge clipping (VQA-005)
+   ───────────────────────────────────────────────────────── */
+.gpms-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm, 8px);
+  min-width: 0;
+}
+
+.gpms-card-header__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm, 8px);
+  min-width: 0;
+}
+
+/* ─────────────────────────────────────────────────────────
+   KPI Display Numerals (VQA-014)
+   Use semantic <h2> / <p> with .gpms-kpi-value to bypass
+   legacy style.css *:not(h1..h6, p, ...) 13px override.
+   ───────────────────────────────────────────────────────── */
+h2.gpms-kpi-value,
+h3.gpms-kpi-value,
+p.gpms-kpi-value {
+  font-size: 1.875rem !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  margin: 0 !important;
+}
+
+@media (max-width: 600px) {
+  h2.gpms-kpi-value,
+  h3.gpms-kpi-value,
+  p.gpms-kpi-value {
+    font-size: 1.5rem !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────
+   Clean Key-Value Metadata Rows (replaces stacked chips & boxes)
+   ───────────────────────────────────────────────────────── */
+.gpms-meta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-block: 6px;
+  border-bottom: 1px dashed rgba(var(--v-border-color), 0.1);
+}
+
+.gpms-meta-row:last-child {
+  border-bottom: none;
+  padding-block-end: 0;
+}
+
+.gpms-meta-row__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: var(--font-size-xs, 0.75rem);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.gpms-meta-row__value {
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: var(--font-size-sm, 0.8125rem);
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ─────────────────────────────────────────────────────────
+   BiDi-safe ISO Dates, +N Overflow Chips & Monospace Codes (VQA-012, VQA-023)
+   ───────────────────────────────────────────────────────── */
+.gpms-ltr-token {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.gpms-date {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+span.gpms-date {
+  display: inline-block;
+}
+
+.gpms-date-range {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Subtle Inset Panels (Fresh sky-neutral tint, matches UMS/Portal)
    ───────────────────────────────────────────────────────── */
 .gpms-inner-panel {
-  background-color: rgb(var(--v-theme-surface-variant)) !important;
-  color: rgba(var(--v-theme-on-surface-variant), 0.9) !important;
-  border-radius: 8px;
-  padding: 12px;
+  background-color: rgba(var(--v-theme-primary), 0.03);
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  border: 1px solid rgba(var(--v-theme-primary), 0.09);
+  border-radius: var(--radius-lg, 10px);
+  padding: 12px 14px;
 }
 
 /* ─────────────────────────────────────────────────────────
-   Vuetify bg-surface-variant utility — ensure it works in all themes
+   Vibrant University Reference ID Chip (Fresh primary tint)
+   Distinct, bright, and clearly legible without overpowering CTAs
+   ───────────────────────────────────────────────────────── */
+.gpms-id-chip {
+  background-color: rgba(var(--v-theme-primary), 0.1) !important;
+  color: rgb(var(--v-theme-primary)) !important;
+  border: 1px solid rgba(var(--v-theme-primary), 0.22) !important;
+  font-family: var(--font-family-mono, ui-monospace, monospace) !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800 !important;
+  flex-shrink: 0;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Luminous Section Headings (Portal-inspired icon badge + crisp text)
+   ───────────────────────────────────────────────────────── */
+.gpms-section-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm, 0.875rem);
+  font-weight: 700;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.gpms-section-heading .v-icon {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Clean Semantic Review / Notice Strips (Uniform 1px border — no cliché thick side stripes)
+   ───────────────────────────────────────────────────────── */
+.gpms-review-record {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: var(--radius-lg, 10px);
+  background-color: rgba(var(--v-theme-primary), 0.045);
+  border: 1px solid rgba(var(--v-theme-primary), 0.16);
+  color: rgba(var(--v-theme-on-surface), 0.9);
+}
+
+.gpms-review-record--success {
+  background-color: rgba(var(--v-theme-success), 0.06);
+  border-color: rgba(var(--v-theme-success), 0.22);
+}
+
+.gpms-review-record--info {
+  background-color: rgba(var(--v-theme-info), 0.06);
+  border-color: rgba(var(--v-theme-info), 0.22);
+}
+
+.gpms-review-record--warning {
+  background-color: rgba(var(--v-theme-warning), 0.07);
+  border-color: rgba(var(--v-theme-warning), 0.24);
+}
+
+.gpms-review-record--error {
+  background-color: rgba(var(--v-theme-error), 0.06);
+  border-color: rgba(var(--v-theme-error), 0.22);
+}
+
+/* Primary-tinted GPMS data table headers (matches UMS CustomDataTable) */
+.gpms-page .v-table thead tr {
+  background: rgba(var(--v-theme-primary), 0.07) !important;
+}
+
+.gpms-page .v-table thead th {
+  color: rgb(var(--v-theme-on-surface)) !important;
+  border-bottom: 2px solid rgba(var(--v-theme-primary), 0.16) !important;
+}
+
+.gpms-tips-list {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.65;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Full-Width Progress Bar Safety (VQA-019)
+   ───────────────────────────────────────────────────────── */
+.gpms-progress-wrap {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gpms-progress-wrap .v-progress-linear {
+  width: 100% !important;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Vuetify bg-surface-variant utility — theme-safe
    ───────────────────────────────────────────────────────── */
 .bg-surface-variant {
   background-color: rgb(var(--v-theme-surface-variant)) !important;
@@ -47,7 +338,7 @@
 }
 
 /* ─────────────────────────────────────────────────────────
-   GPMS page wrapper
+   Legacy page wrapper selectors preserved
    ───────────────────────────────────────────────────────── */
 .evaluation-criteria-rubric,
 .yearly-roadmap-view,
@@ -66,35 +357,53 @@
 .json-box {
   background-color: rgb(var(--v-theme-surface-variant)) !important;
   color: rgba(var(--v-theme-on-surface-variant), 0.9) !important;
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-family-mono, ui-monospace, monospace);
 }
 
-/* ─────────────────────────────────────────────────────────
-   Error pre-blocks
-   ───────────────────────────────────────────────────────── */
 pre.bg-error-lighten {
   background-color: rgb(var(--v-theme-error-lighten)) !important;
   color: rgb(var(--v-theme-error)) !important;
 }
 
 /* ─────────────────────────────────────────────────────────
-   GPMS page header component
-   ───────────────────────────────────────────────────────── */
-.gpms-page-header {
-  background: rgb(var(--v-theme-surface)) !important;
-}
-
-/* ─────────────────────────────────────────────────────────
    Timeline line color in AcademicJourney
    ───────────────────────────────────────────────────────── */
 .timeline-container .v-timeline--vertical .v-timeline__line {
-  background-color: rgb(var(--v-theme-surface-variant)) !important;
+  background-color: var(--color-border, rgba(var(--v-border-color), 0.18)) !important;
+}
+
+.font-mono {
+  font-family: var(--font-family-mono, ui-monospace, monospace) !important;
 }
 
 /* ─────────────────────────────────────────────────────────
-   font-mono utility (used in GPMS pages)
+   Mobile Touch Targets & Compact Spacing (VQA-024)
    ───────────────────────────────────────────────────────── */
-.font-mono {
-  font-family: 'Courier New', Courier, monospace !important;
+@media (max-width: 600px) {
+  .gpms-page .v-btn--icon.v-btn--size-small,
+  .gpms-page .v-btn--icon.v-btn--size-x-small {
+    min-width: 36px !important;
+    min-height: 36px !important;
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .gpms-page .v-pagination .v-btn {
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .criterion-card,
+  .portfolio-card,
+  .phase-card,
+  .step-card,
+  .dashboard-card,
+  .project-card,
+  .team-card,
+  .request-card,
+  .gpms-card {
+    transition: none !important;
+  }
+}

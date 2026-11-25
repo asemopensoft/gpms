@@ -11,7 +11,8 @@ from OpenSoftCoreV41.utils.abstract_models.ex_id_model import ExIdModel
 from .projects import SuggestedProject
 from gpms.choices.choices import (
     TeamStatusChoices, MemberStatusChoices,
-    JoinRequestStatusChoices, WithdrawalRequestStatusChoices, DecisionChoices
+    JoinRequestStatusChoices, WithdrawalRequestStatusChoices, DecisionChoices,
+    InvitationStatusChoices,
 )
 
 
@@ -264,3 +265,48 @@ class TeamWithdrawalRequest(SoftDeleteModel, ExIdModel):
                 name='unique_pending_withdrawal_per_member',
             ),
         ]
+
+
+class TeamInvitation(SoftDeleteModel, ExIdModel):
+    """دعوة انضمام رسمية من ممثل الفريق إلى طالب مؤهل (P2)"""
+    fk_team = models.ForeignKey(
+        ProjectTeam,
+        on_delete=models.CASCADE,
+        related_name='invitations',
+        verbose_name=_("الفريق"),
+    )
+    fk_invited_student_id = models.IntegerField(verbose_name=_("معرف الطالب المدعو"))
+    fk_invited_by = models.ForeignKey(
+        'usermanager.User',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='sent_team_invitations',
+        verbose_name=_("الداعي"),
+    )
+    status = models.PositiveSmallIntegerField(
+        choices=InvitationStatusChoices.choices,
+        default=InvitationStatusChoices.PENDING,
+        verbose_name=_("حالة الدعوة"),
+    )
+    message = models.TextField(blank=True, default='', verbose_name=_("رسالة الدعوة"))
+    responded_at = models.DateTimeField(null=True, blank=True, verbose_name=_("وقت الرد"))
+
+    def __str__(self):
+        return f"Invitation Team #{self.fk_team_id} -> Student #{self.fk_invited_student_id} ({self.get_status_display()})"
+
+    class Meta:
+        verbose_name = _("دعوة انضمام لفريق")
+        verbose_name_plural = _("دعوات الانضمام للفرق")
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['fk_invited_student_id', 'status']),
+            models.Index(fields=['fk_team', 'status']),
+        ]
+        constraints = [
+            UniqueConstraint(
+                fields=['fk_team', 'fk_invited_student_id'],
+                condition=Q(status=InvitationStatusChoices.PENDING, is_deleted=False),
+                name='unique_pending_invitation_per_team_student',
+            ),
+        ]
+

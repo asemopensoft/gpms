@@ -80,6 +80,8 @@ class SuggestedProjectSerializer(GPMSBaseSerializer):
     sector_name_en = serializers.CharField(source='fk_sector.name_en', read_only=True, default='')
     status_label = serializers.CharField(source='get_publication_status_display', read_only=True)
     org_name = serializers.CharField(source='fk_created_by_org.name_ar', read_only=True, default='عام لجميع الجامعات')
+    pending_revision_created = serializers.SerializerMethodField(read_only=True)
+    pending_revision_id = serializers.SerializerMethodField(read_only=True)
 
     # حقول اختيارية لربط النطاقات عند الإنشاء/التعديل
     specialization_ids = serializers.ListField(
@@ -124,16 +126,22 @@ class SuggestedProjectSerializer(GPMSBaseSerializer):
     def get_universities(self, obj):
         return list(obj.universities.filter(is_deleted=False).values('id', 'fk_branch_id', 'fk_branch__name_ar'))
 
+    def get_pending_revision_created(self, obj):
+        return bool(getattr(obj, '_pending_revision', None))
+
+    def get_pending_revision_id(self, obj):
+        rev = getattr(obj, '_pending_revision', None)
+        return rev.id if rev else None
+
     def validate(self, data):
-        # توليد رقم تسلسلي حتمي (غير عشوائي) للمشروع إن لم يُدخل
-        if not data.get('number') and not getattr(self.instance, 'number', None):
-            last_proj = SuggestedProject.objects.order_by('-id').first()
-            next_seq = (last_proj.id + 1) if last_proj else 1
-            candidate = f"PRJ-2026-{next_seq:04d}"
-            while SuggestedProject.objects.filter(number=candidate, is_deleted=False).exists():
-                next_seq += 1
-                candidate = f"PRJ-2026-{next_seq:04d}"
-            data['number'] = candidate
+        from gpms.services import SettingsService
+        request = self.context.get('request')
+        branch_id = getattr(getattr(request, 'user', None), 'fk_organization_id', None) if request else None
+
+        # يُترك توليد الرقم التسلسلي ذرياً داخل ProjectService.create_project لتفادي التصادم
+        # إلا إذا استُخدم الـ serializer خارج الخدمة مباشرة
+        if 'number' in data and not (data.get('number') or '').strip():
+            data.pop('number', None)
 
         # التحقق الصريح من وجود التصنيفات الأساسية وعدم اختيار أول سجل عشوائياً
         fk_output_type = data.get('fk_output_type') or getattr(self.instance, 'fk_output_type', None)
@@ -143,15 +151,17 @@ class SuggestedProjectSerializer(GPMSBaseSerializer):
         if not fk_track:
             raise serializers.ValidationError({'fk_track': 'يجب تحديد المسار الإرشادي للمشروع.'})
 
-        min_size = data.get('min_team_size', getattr(self.instance, 'min_team_size', 2))
-        max_size = data.get('max_team_size', getattr(self.instance, 'max_team_size', 5))
+        default_min = max(2, SettingsService.get_min_team_members_limit(branch_id=branch_id))
+        default_max = SettingsService.get_max_team_capacity_default(branch_id=branch_id)
+        min_size = data.get('min_team_size', getattr(self.instance, 'min_team_size', default_min))
+        max_size = data.get('max_team_size', getattr(self.instance, 'max_team_size', default_max))
         if min_size > max_size:
             raise serializers.ValidationError({
                 'min_team_size': 'الحد الأدنى لا يمكن أن يتجاوز الحد الأقصى للفريق.'
             })
 
-        # BR05: التحقق من عدم تعارض السعة الجديدة مع الفرق النشطة القائمة
-        ProjectService.validate_capacity_bounds(min_size, max_size, project=self.instance)
+        # BR05: التحقق من عدم تعارض السعة الجديدة مع الفرق النشطة القائمة وضوابط المنظومة
+        ProjectService.validate_capacity_bounds(min_size, max_size, project=self.instance, branch_id=branch_id)
         return data
 
 

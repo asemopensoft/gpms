@@ -1,46 +1,81 @@
 from rest_framework.views import APIView
-from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
-from gpms.models import SuggestedProject, ProjectTeam, TeamMember
+from OpenSoftCoreV41.usermanager.models.User import User
+from gpms.choices import (
+    MemberStatusChoices,
+    PublicationStatusChoices,
+    TeamStatusChoices,
+    ProposalStatusChoices,
+    ExecutedProjectStatusChoices,
+)
+from gpms.models import (
+    SuggestedProject,
+    ProjectTeam,
+    TeamMember,
+    StudentProposal,
+    ExecutedProject,
+)
+
 
 class MainDashboardView(APIView):
-    permission_classes = [AllowAny]
+    """لوحة مؤشرات GPMS الرئيسية بأرقام حقيقية ومصادقة إلزامية."""
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
         total_projects = SuggestedProject.objects.filter(is_deleted=False).count()
+        published_projects = SuggestedProject.objects.filter(
+            is_deleted=False,
+            publication_status=PublicationStatusChoices.PUBLISHED,
+            is_published=True,
+        ).count()
         total_teams = ProjectTeam.objects.filter(is_deleted=False).count()
-        total_members = TeamMember.objects.filter(is_deleted=False).count()
+        active_teams = ProjectTeam.objects.filter(
+            is_deleted=False,
+            status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS],
+        ).count()
+        active_members = TeamMember.objects.filter(
+            is_deleted=False, status=MemberStatusChoices.ACTIVE
+        ).count()
+        total_students = User.objects.filter(is_active=True, fk_user_type_id=2).count()
+        total_employees = User.objects.filter(is_active=True, fk_user_type_id__in=[3, 5]).count()
+        executed_completed = ExecutedProject.objects.filter(
+            is_deleted=False, status=ExecutedProjectStatusChoices.COMPLETED
+        ).count()
+        approved_proposals = StudentProposal.objects.filter(
+            is_deleted=False, status=ProposalStatusChoices.FINAL_APPROVED
+        ).count()
 
         data = {
             "statistics": {
                 "overview": {
-                    "total_students": total_members if total_members else 12,
-                    "active_students": total_members if total_members else 10,
-                    "total_employees": 4,
-                    "active_employees": 4,
-                    "total_graduates": total_projects if total_projects else 6,
-                    "graduates_this_year": 4,
-                    "total_batches": 2,
-                    "active_batches": 2,
+                    "total_projects": total_projects,
+                    "published_projects": published_projects,
+                    "total_teams": total_teams,
+                    "active_teams": active_teams,
+                    "total_students": total_students,
+                    "active_students": active_members,
+                    "total_employees": total_employees,
+                    "active_employees": total_employees,
+                    "completed_projects": executed_completed,
+                    "approved_proposals": approved_proposals,
                 },
                 "employees": {
-                    "total": 4,
-                    "active": 4,
-                }
+                    "total": total_employees,
+                    "active": total_employees,
+                },
             },
-            "comparisons": {
-                "students": {"percentage": 15},
-                "employees": {"percentage": 0},
-                "overview": {"percentage": 25},
-            },
-            "charts": {
-                "monthly_revenue": [0, 0, 0, 0],
-                "student_growth": [5, 8, 12, 15],
-            },
-            "kpis": [],
+            "comparisons": {},
+            "charts": {},
+            "kpis": [
+                {"key": "projects", "value": total_projects},
+                {"key": "published_projects", "value": published_projects},
+                {"key": "teams", "value": total_teams},
+                {"key": "executed_projects", "value": executed_completed},
+            ],
         }
         return ResponseHandler.success(data=data)
+
 
 class HeaderView(APIView):
     permission_classes = [AllowAny]

@@ -4,29 +4,22 @@ gpms/permissions.py
 تطبق الأدوار المعتمدة R01–R08 والقاعدتين BR33 و BR34 بمبدأ المنع الافتراضي (Deny-by-Default).
 """
 from typing import Set, List, Optional
-from django.db.models import Q
-from rest_framework.permissions import BasePermission
 from rest_framework.exceptions import PermissionDenied
-from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
-from gpms.choices import GPMSRoleChoices, MemberStatusChoices, PublicationStatusChoices
+from gpms.choices import GPMSRoleChoices, MemberStatusChoices, TeamStatusChoices
 from gpms.models import TeamMember, ProjectTeam
 
 
 class GPMSAccessControl:
-    """المحلل المركزي لأدوار المستخدم ونطاق صلاحياته الأكاديمية والمؤسسية"""
+    """
+    المحلل المركزي لأدوار المستخدم ونطاق صلاحياته الأكاديمية والمؤسسية.
+    يعتمد حصراً على مجموعات Core (CustomGroup)، ونوع المستخدم (fk_user_type)،
+    وسمات Core (is_superuser / is_manager)، وبيانات UMS — دون أي مطابقة نصية لاسم المستخدم.
+    """
 
     @classmethod
-    def get_user_roles(cls, user) -> Set[str]:
-        if not user or not getattr(user, 'is_authenticated', False):
-            return {GPMSRoleChoices.R08_VISITOR}
-
-        uname = (getattr(user, 'username', '') or '').lower()
-        ut_id = getattr(user, 'fk_user_type_id', None)
-        ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
-
-        # فحص المجموعات المسندة في Core إن وجدت (CustomGroup يستخدم name_en / name_ar)
-        group_names = set()
+    def _get_active_group_names(cls, user) -> Set[str]:
+        group_names: Set[str] = set()
         try:
             for g_en, g_ar in user.groups.filter(is_active=True).values_list('name_en', 'name_ar'):
                 if g_en:
@@ -35,12 +28,21 @@ class GPMSAccessControl:
                     group_names.add(g_ar.strip().lower())
         except Exception:
             pass
+        return group_names
 
-        # 1. الطالب (R07): لا يرث إطلاقاً أي صلاحية إدارية حتى لو وُجد خطأ في بيانات قديمة
+    @classmethod
+    def get_user_roles(cls, user) -> Set[str]:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return {GPMSRoleChoices.R08_VISITOR}
+
+        ut_id = getattr(user, 'fk_user_type_id', None)
+        ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
+        group_names = cls._get_active_group_names(user)
+
+        # 1. الطالب (R07): لا يرث إطلاقاً أي صلاحية إدارية
         if (
             ut_id == 2
             or ut_name == 'student'
-            or uname.startswith('student')
             or 'r07' in group_names
             or 'gpms students' in group_names
             or 'مجموعة الطلاب' in group_names
@@ -51,9 +53,7 @@ class GPMSAccessControl:
 
         # 2. مدخل البيانات (R03)
         if (
-            'data_entry' in uname
-            or 'dataentry' in uname
-            or 'r03' in group_names
+            'r03' in group_names
             or 'gpms data entry' in group_names
             or 'مدخل بيانات' in group_names
             or 'مجموعة مدخلي البيانات' in group_names
@@ -62,9 +62,7 @@ class GPMSAccessControl:
 
         # 3. مسؤول الجامعة (R04)
         if (
-            'uni_admin' in uname
-            or 'university_admin' in uname
-            or 'r04' in group_names
+            'r04' in group_names
             or 'gpms university admins' in group_names
             or 'مسؤول جامعة' in group_names
             or 'مجموعة مديري الجامعات' in group_names
@@ -75,9 +73,7 @@ class GPMSAccessControl:
         from gpms.services.ums_bridge import UMSIntegrationBridge
         emp_dto = UMSIntegrationBridge.get_employee_by_user(user)
         if (
-            'chair' in uname
-            or 'head' in uname
-            or 'r05' in group_names
+            'r05' in group_names
             or 'gpms department heads' in group_names
             or 'مجموعة رؤساء الأقسام' in group_names
             or (emp_dto and emp_dto.is_department_head)
@@ -88,7 +84,6 @@ class GPMSAccessControl:
         if (
             ut_id == 5
             or ut_name == 'teacher'
-            or 'supervisor' in uname
             or 'r06' in group_names
             or 'gpms supervisors' in group_names
             or 'مجموعة المشرفين الأكاديميين' in group_names
@@ -96,31 +91,53 @@ class GPMSAccessControl:
             roles.add(GPMSRoleChoices.R06_SUPERVISOR)
 
         # 6. مسؤول الوزارة / الإدارة المركزية (R02)
-        if 'ministry' in uname or 'coordinator' in uname or 'central' in uname or 'r02' in group_names:
+        if (
+            'r02' in group_names
+            or 'gpms ministry' in group_names
+            or 'مسؤول وزارة' in group_names
+        ):
             roles.add(GPMSRoleChoices.R02_MINISTRY)
 
-        # 7. المدير العام للنظام (R01) — استثناء uni_admin لمنع تصعيد الصلاحية
-        is_exact_admin_uname = uname in ('admin', 'superadmin', 'sysadmin') or (
-            'admin' in uname and 'uni_admin' not in uname and 'university_admin' not in uname
-        )
+        # 7. المدير العام للنظام (R01) — يشمل دائماً السوبريوزر والمدير حتى مع وجود مجموعات أخرى
         if (
-            is_exact_admin_uname
-            or 'r01' in group_names
+            'r01' in group_names
             or 'gpms administrators' in group_names
             or 'مجموعة مديري gpms' in group_names
-            or (getattr(user, 'is_manager', False) and not roles)
-            or (getattr(user, 'is_superuser', False) and not roles)
+            or getattr(user, 'is_superuser', False)
+            or getattr(user, 'is_manager', False)
         ):
             roles.add(GPMSRoleChoices.R01_ADMIN)
 
-        # في حال كان موظفاً عاماً لم يُصنف بعد
-        if not roles and (ut_id == 3 or ut_name == 'employee'):
-            if getattr(user, 'is_manager', False) or getattr(user, 'is_superuser', False):
-                roles.add(GPMSRoleChoices.R01_ADMIN)
-            else:
-                roles.add(GPMSRoleChoices.R03_DATA_ENTRY)
-
+        # مبدأ المنع الافتراضي (Deny-by-Default): أي موظف دون مجموعة مصرح بها لا يرث R03 تلقائياً
         return roles or {GPMSRoleChoices.R08_VISITOR}
+
+    @classmethod
+    def is_student_user(cls, user) -> bool:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        return GPMSRoleChoices.R07_STUDENT in cls.get_user_roles(user)
+
+    @classmethod
+    def is_supervisor_user(cls, user) -> bool:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        roles = cls.get_user_roles(user)
+        return (
+            GPMSRoleChoices.R06_SUPERVISOR in roles
+            and GPMSRoleChoices.R05_DEPT_HEAD not in roles
+            and GPMSRoleChoices.R01_ADMIN not in roles
+            and GPMSRoleChoices.R02_MINISTRY not in roles
+        )
+
+    @classmethod
+    def is_privileged_user(cls, user) -> bool:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        return (
+            getattr(user, 'is_superuser', False)
+            or getattr(user, 'is_manager', False)
+            or cls.is_central_actor(user)
+        )
 
     @classmethod
     def has_any_role(cls, user, allowed_roles: List[str]) -> bool:
@@ -167,19 +184,60 @@ class GPMSAccessControl:
         return []
 
     @classmethod
-    def require_department_head_for_section(cls, user, section_id: Optional[int], branch_id: Optional[int] = None):
-        """التحقق من أن المستخدم هو رئيس القسم الأكاديمي المختص بهذا القسم والفرع"""
+    def require_department_head_for_section(
+        cls,
+        user,
+        section_id: Optional[int],
+        branch_id: Optional[int] = None,
+        team: Optional[ProjectTeam] = None,
+    ):
+        """
+        التحقق الصارم (Fail-Closed) من أن المستخدم هو رئيس القسم الأكاديمي المختص بهذا القسم والفرع.
+        - الإدارة المركزية (R01/R02) معفاة من قيد القسم الفردي.
+        - إذا كانت الفروع أو الأقسام المسندة لرئيس القسم فارغة → يُرفض الطلب (Fail-Closed).
+        - إذا كان section_id غير محدد (None) → يُرفض الطلب، ويُسمح لحالة PENDING_SECTION فقط
+          عندما يكون الفريق ضمن فرع رئيس القسم ويضم عضواً نشطاً في أحد الأقسام التي يرأسها.
+        """
+        if cls.is_central_actor(user):
+            return
+
         roles = cls.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD not in roles:
             raise PermissionDenied('هذه العملية محصورة برئيس القسم الأكاديمي المختص فقط.')
 
-        if branch_id:
-            allowed_branches = cls.get_user_branch_ids(user)
-            if allowed_branches and branch_id not in allowed_branches:
-                raise PermissionDenied('لا يمكنك اتخاذ قرار على فريق خارج نطاق جامعتك/كليتك.')
+        allowed_branches = cls.get_user_branch_ids(user)
+        if not allowed_branches:
+            raise PermissionDenied('حساب رئيس القسم غير مرتبط بنطاق جامعة/كلية صالح.')
+
+        resolved_branch_id = branch_id if branch_id is not None else getattr(team, 'fk_branch_id', None)
+        if resolved_branch_id is not None and resolved_branch_id not in allowed_branches:
+            raise PermissionDenied('لا يمكنك اتخاذ قرار على فريق خارج نطاق جامعتك/كليتك.')
 
         headed_sections = cls.get_chair_section_ids(user)
-        if section_id and headed_sections and section_id not in headed_sections:
+        if not headed_sections:
+            raise PermissionDenied('لا توجد أقسام أكاديمية مسندة إلى حساب رئيس القسم.')
+
+        if section_id is None:
+            if team is not None and team.status == TeamStatusChoices.PENDING_SECTION:
+                from gpms.services.ums_bridge import UMSIntegrationBridge
+                student_ids = list(
+                    team.members.filter(
+                        status=MemberStatusChoices.ACTIVE,
+                        is_deleted=False,
+                    ).values_list('fk_student_id', flat=True)
+                )
+                students_map = UMSIntegrationBridge.get_students_map(student_ids)
+                candidate_sections = {
+                    dto.section_id
+                    for dto in students_map.values()
+                    if dto and dto.section_id
+                }
+                if candidate_sections and set(headed_sections).intersection(candidate_sections):
+                    return
+                raise PermissionDenied('لا تملك صلاحية على أي من الأقسام المرشحة لهذا الفريق.')
+            raise PermissionDenied('لم يتم تحديد القسم الأكاديمي المسؤول عن هذا الفريق بعد.')
+
+        if int(section_id) not in headed_sections:
             raise PermissionDenied(f'لا تملك صلاحية رئاسة القسم الأكاديمي رقم #{section_id}.')
 
     @classmethod
@@ -195,7 +253,7 @@ class GPMSAccessControl:
             raise PermissionDenied('لم يتم العثور على سجل وظيفي للمشرف في نظام الجامعات.')
 
         if not team.fk_supervisor_employee_id or team.fk_supervisor_employee_id != emp.employee_id:
-            raise PermissionDenied('لا يمكنك مراجعة هذا البروبوزل لأنك لست المشرف الأكاديمي المعين على هذا الفريق.')
+            raise PermissionDenied('لا يمكنك مراجعة خطة المشروع هذه لأنك لست المشرف الأكاديمي المعين على هذا الفريق.')
 
         return emp.employee_id
 
@@ -219,36 +277,3 @@ class GPMSAccessControl:
 
         return student.student_id
 
-
-class GPMSRolePermission(BasePermission):
-    """
-    صلاحية DRF تتحقق من المصادقة وأدوار GPMS وتمنع الطلاب والزوار من تعديل البيانات الإدارية.
-    تعمل جنباً إلى جنب مع CorePermission دون تعديل OpenSoftCoreV41.
-    """
-
-    def has_permission(self, request, view):
-        action = getattr(view, 'action', None)
-        public_actions = getattr(view, 'public_actions', set())
-        if action in public_actions:
-            return True
-
-        if not request.user or not request.user.is_authenticated:
-            return False
-
-        roles = GPMSAccessControl.get_user_roles(request.user)
-
-        # إذا حدد الـ ViewSet قائمة أدوار مسموحة لكل عملية
-        action_roles_map = getattr(view, 'action_roles_map', {})
-        if action in action_roles_map:
-            allowed = set(action_roles_map[action])
-            if not roles.intersection(allowed):
-                raise PermissionDenied('لا تملك الصلاحية الوظيفية لتنفيذ هذا الإجراء.')
-            return True
-
-        # القواعد الافتراضية لعمليات الكتابة القياسية (create/update/partial_update/destroy)
-        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
-            write_roles = getattr(view, 'write_roles', None)
-            if write_roles is not None:
-                if not roles.intersection(set(write_roles)):
-                    raise PermissionDenied('لا تملك صلاحية الإضافة أو التعديل على هذا المورد.')
-        return True

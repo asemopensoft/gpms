@@ -7,7 +7,9 @@ P2 — منطق الأولوية (Branch-first with Global fallback):
   2. إعداد عام (fk_branch=None)                   ← Fallback
   3. القيمة الافتراضية في DEFAULTS               ← آخر ملجأ
 """
-from typing import Any, Optional
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, Optional
+from django.utils import timezone
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 from gpms.models import SystemSetting
 from .audit_service import AuditService
@@ -16,23 +18,40 @@ from .audit_service import AuditService
 class SettingsService:
     """إدارة السياسات القابلة للتهيئة في GPMS"""
 
-    KEY_MAX_PDF_MB               = 'PROPOSAL_MAX_FILE_SIZE_MB'
-    KEY_WITHDRAWAL_DAYS          = 'WITHDRAWAL_WINDOW_DAYS'
-    KEY_WITHDRAWAL_LOCK_PHASE    = 'WITHDRAWAL_LOCK_PHASE_ORDER'
-    KEY_CURRENT_ACADEMIC_YEAR    = 'CURRENT_ACADEMIC_YEAR_ID'
+    KEY_MAX_PDF_MB                  = 'PROPOSAL_MAX_FILE_SIZE_MB'
+    KEY_WITHDRAWAL_DAYS             = 'WITHDRAWAL_WINDOW_DAYS'
+    KEY_WITHDRAWAL_LOCK_PHASE       = 'WITHDRAWAL_LOCK_PHASE_ORDER'
+    KEY_CURRENT_ACADEMIC_YEAR       = 'CURRENT_ACADEMIC_YEAR_ID'
+    KEY_CURRENT_ACADEMIC_YEAR_OBJ   = 'CURRENT_ACADEMIC_YEAR'
     KEY_ALLOW_CHAIR_REOPEN_REJECTED = 'ALLOW_CHAIR_REOPEN_REJECTED_PROPOSAL'
+    KEY_PROPOSAL_SUBMISSION_OPEN    = 'PROPOSAL_SUBMISSION_OPEN'
+    KEY_ALLOW_CROSS_SPECIALIZATION  = 'ALLOW_CROSS_SPECIALIZATION'
+    KEY_REQUIRE_SUPERVISOR_APPROVAL = 'REQUIRE_SUPERVISOR_APPROVAL'
+    KEY_EVALUATION_PASSING_SCORE    = 'EVALUATION_PASSING_SCORE'
+    KEY_MIN_TEAM_MEMBERS_LIMIT      = 'MIN_TEAM_MEMBERS_LIMIT'
+    KEY_MAX_TEAM_MEMBERS_LIMIT      = 'MAX_TEAM_MEMBERS_LIMIT'
+    KEY_MAX_TEAM_CAPACITY_DEFAULT   = 'MAX_TEAM_CAPACITY_DEFAULT'
+    KEY_MAX_TEAMS_PER_SUPERVISOR    = 'MAX_TEAMS_PER_SUPERVISOR'
+    KEY_REQUIRE_TEAM_INVITATION     = 'REQUIRE_TEAM_INVITATION'
 
     DEFAULTS = {
         KEY_MAX_PDF_MB: 10,
         KEY_WITHDRAWAL_DAYS: 14,
         KEY_WITHDRAWAL_LOCK_PHASE: 2,
-        KEY_CURRENT_ACADEMIC_YEAR: 2026,
         KEY_ALLOW_CHAIR_REOPEN_REJECTED: True,
+        KEY_PROPOSAL_SUBMISSION_OPEN: True,
+        KEY_ALLOW_CROSS_SPECIALIZATION: True,
+        KEY_REQUIRE_SUPERVISOR_APPROVAL: True,
+        KEY_EVALUATION_PASSING_SCORE: 60.0,
+        KEY_MIN_TEAM_MEMBERS_LIMIT: 1,
+        KEY_MAX_TEAM_MEMBERS_LIMIT: 15,
+        KEY_MAX_TEAM_CAPACITY_DEFAULT: 5,
+        KEY_MAX_TEAMS_PER_SUPERVISOR: 5,
+        KEY_REQUIRE_TEAM_INVITATION: False,
         # مفاتيح التوافق مع بيانات البذور القديمة
         'max_proposal_file_size_mb': 10,
         'withdrawal_deadline_days': 14,
         'withdrawal_lock_phase': 2,
-        'current_academic_year_id': 2026,
     }
 
     # ══════════════════════════════════════════════════════════════════════
@@ -113,21 +132,109 @@ class SettingsService:
             return 2
 
     @classmethod
+    def _to_bool(cls, val: Any, default: bool = True) -> bool:
+        if val is None:
+            return default
+        if isinstance(val, bool):
+            return val
+        return str(val).strip().lower() in ('true', '1', 'yes', 'on')
+
+    @classmethod
     def get_current_academic_year_id(cls, branch_id: Optional[int] = None) -> int:
+        fallback_year = timezone.now().year
         val = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR, None, branch_id=branch_id)
         if val is None:
-            val = cls.get_value('current_academic_year_id', 2026, branch_id=branch_id)
+            val = cls.get_value('current_academic_year_id', None, branch_id=branch_id)
+        if val is None:
+            obj = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ, None, branch_id=branch_id)
+            if isinstance(obj, dict):
+                raw_year = obj.get('year') or obj.get('label')
+                if raw_year:
+                    try:
+                        val = int(str(raw_year).split('/')[0].strip())
+                    except (TypeError, ValueError):
+                        val = None
         try:
-            return int(val)
+            return int(val) if val is not None else fallback_year
         except (TypeError, ValueError):
-            return 2026
+            return fallback_year
+
+    @classmethod
+    def get_current_academic_year_info(cls, branch_id: Optional[int] = None) -> Dict[str, Any]:
+        year_id = cls.get_current_academic_year_id(branch_id=branch_id)
+        val = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ, None, branch_id=branch_id)
+        if isinstance(val, dict):
+            return {
+                'year': val.get('year') or val.get('label') or f'{year_id}/{year_id + 1}',
+                'semester': int(val.get('semester') or 1),
+                'is_active': val.get('is_active', True) is not False,
+            }
+        return {'year': f'{year_id}/{year_id + 1}', 'semester': 1, 'is_active': True}
 
     @classmethod
     def allow_chair_reopen_rejected(cls, branch_id: Optional[int] = None) -> bool:
-        val = cls.get_value(cls.KEY_ALLOW_CHAIR_REOPEN_REJECTED, True, branch_id=branch_id)
-        if isinstance(val, bool):
-            return val
-        return str(val).lower() in ('true', '1', 'yes')
+        return cls._to_bool(cls.get_value(cls.KEY_ALLOW_CHAIR_REOPEN_REJECTED, True, branch_id=branch_id), True)
+
+    @classmethod
+    def is_proposal_submission_open(cls, branch_id: Optional[int] = None) -> bool:
+        return cls._to_bool(cls.get_value(cls.KEY_PROPOSAL_SUBMISSION_OPEN, True, branch_id=branch_id), True)
+
+    @classmethod
+    def allow_cross_specialization(cls, branch_id: Optional[int] = None) -> bool:
+        return cls._to_bool(cls.get_value(cls.KEY_ALLOW_CROSS_SPECIALIZATION, True, branch_id=branch_id), True)
+
+    @classmethod
+    def require_supervisor_approval(cls, branch_id: Optional[int] = None) -> bool:
+        return cls._to_bool(cls.get_value(cls.KEY_REQUIRE_SUPERVISOR_APPROVAL, True, branch_id=branch_id), True)
+
+    @classmethod
+    def get_evaluation_passing_score(cls, branch_id: Optional[int] = None) -> Decimal:
+        val = cls.get_value(cls.KEY_EVALUATION_PASSING_SCORE, Decimal('60.0'), branch_id=branch_id)
+        try:
+            score = Decimal(str(val))
+            return max(Decimal('0'), min(score, Decimal('100')))
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal('60.0')
+
+    @classmethod
+    def get_min_team_members_limit(cls, branch_id: Optional[int] = None) -> int:
+        val = cls.get_value(cls.KEY_MIN_TEAM_MEMBERS_LIMIT, 1, branch_id=branch_id)
+        try:
+            return max(1, min(int(val), 10))
+        except (TypeError, ValueError):
+            return 1
+
+    @classmethod
+    def get_max_team_members_limit(cls, branch_id: Optional[int] = None) -> int:
+        val = cls.get_value(cls.KEY_MAX_TEAM_MEMBERS_LIMIT, 15, branch_id=branch_id)
+        try:
+            return max(1, min(int(val), 15))
+        except (TypeError, ValueError):
+            return 15
+
+    @classmethod
+    def get_max_team_capacity_default(cls, branch_id: Optional[int] = None) -> int:
+        val = cls.get_value(cls.KEY_MAX_TEAM_CAPACITY_DEFAULT, 5, branch_id=branch_id)
+        try:
+            return max(1, min(int(val), 15))
+        except (TypeError, ValueError):
+            return 5
+
+    @classmethod
+    def get_max_teams_per_supervisor(cls, branch_id: Optional[int] = None) -> int:
+        val = cls.get_value(cls.KEY_MAX_TEAMS_PER_SUPERVISOR, 5, branch_id=branch_id)
+        try:
+            return max(1, min(int(val), 50))
+        except (TypeError, ValueError):
+            return 5
+
+    @classmethod
+    def get_bool(cls, key: str, branch_id: Optional[int] = None, default: bool = False) -> bool:
+        return cls._to_bool(cls.get_value(key, default, branch_id=branch_id), default)
+
+    @classmethod
+    def require_team_invitation(cls, branch_id: Optional[int] = None) -> bool:
+        return cls.get_bool(cls.KEY_REQUIRE_TEAM_INVITATION, branch_id=branch_id, default=False)
 
     # ══════════════════════════════════════════════════════════════════════
     # Validation & Update
@@ -142,7 +249,7 @@ class SettingsService:
             try:
                 num = float(raw)
             except (TypeError, ValueError):
-                raise ValidationException('حجم ملف البروبوزل الأقصى يجب أن يكون رقماً بالميجابايت.')
+                raise ValidationException('حجم ملف خطة المشروع الأقصى يجب أن يكون رقماً بالميجابايت.')
             if num < 1 or num > 100:
                 raise ValidationException('حجم الملف يجب أن يكون بين 1 و 100 ميجابايت.')
 
@@ -161,6 +268,53 @@ class SettingsService:
                 raise ValidationException('رقم مرحلة قفل الانسحاب يجب أن يكون عدداً صحيحاً.')
             if num < 1 or num > 20:
                 raise ValidationException('رقم مرحلة قفل الانسحاب يجب أن يكون بين 1 و 20.')
+
+        elif k == cls.KEY_EVALUATION_PASSING_SCORE:
+            try:
+                num = Decimal(str(raw))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValidationException('درجة النجاح الدنيا يجب أن تكون رقماً صالحاً.')
+            if num < Decimal('0') or num > Decimal('100'):
+                raise ValidationException('درجة النجاح الدنيا يجب أن تكون بين 0 و 100.')
+
+        elif k in (cls.KEY_MIN_TEAM_MEMBERS_LIMIT, cls.KEY_MAX_TEAM_MEMBERS_LIMIT, cls.KEY_MAX_TEAM_CAPACITY_DEFAULT):
+            try:
+                num = int(raw)
+            except (TypeError, ValueError):
+                raise ValidationException('حدود عدد أعضاء الفريق يجب أن تكون عدداً صحيحاً.')
+            max_allowed = 10 if k == cls.KEY_MIN_TEAM_MEMBERS_LIMIT else 15
+            if num < 1 or num > max_allowed:
+                raise ValidationException(f'قيمة {k} يجب أن تكون بين 1 و {max_allowed}.')
+
+        elif k == cls.KEY_MAX_TEAMS_PER_SUPERVISOR:
+            try:
+                num = int(raw)
+            except (TypeError, ValueError):
+                raise ValidationException('الحد الأقصى للفرق لكل مشرف يجب أن يكون عدداً صحيحاً.')
+            if num < 1 or num > 50:
+                raise ValidationException('الحد الأقصى للفرق لكل مشرف يجب أن يكون بين 1 و 50.')
+
+        elif k in (cls.KEY_CURRENT_ACADEMIC_YEAR, 'current_academic_year_id'):
+            try:
+                num = int(raw)
+            except (TypeError, ValueError):
+                raise ValidationException('معرف السنة الأكاديمية يجب أن يكون عدداً صحيحاً.')
+            if num < 2000 or num > 2100:
+                raise ValidationException('معرف السنة الأكاديمية خارج النطاق المنطقي (2000–2100).')
+
+        elif k == cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ:
+            if not isinstance(raw, dict) or not str(raw.get('year') or raw.get('label') or '').strip():
+                raise ValidationException('يجب تمرير كائن السنة الأكاديمية متضمناً اسم السنة (year).')
+
+        elif k in (
+            cls.KEY_PROPOSAL_SUBMISSION_OPEN,
+            cls.KEY_ALLOW_CROSS_SPECIALIZATION,
+            cls.KEY_REQUIRE_SUPERVISOR_APPROVAL,
+            cls.KEY_ALLOW_CHAIR_REOPEN_REJECTED,
+            cls.KEY_REQUIRE_TEAM_INVITATION,
+        ):
+            if not isinstance(raw, bool) and str(raw).strip().lower() not in ('true', 'false', '1', '0', 'yes', 'no'):
+                raise ValidationException(f'قيمة الإعداد {k} يجب أن تكون منطقية (true/false).')
 
     @classmethod
     def update_setting(

@@ -69,6 +69,7 @@ class MemberStatusChoices(BaseIntergerChoices):
     WITHDRAWN = 2, _("منسحب")
     REMOVED   = 3, _("مُزال")
     PENDING   = 4, _("بانتظار القبول")
+    COMPLETED = 5, _("أتم المشروع")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -200,3 +201,86 @@ class ContentTypeChoices(BaseIntergerChoices):
     CODE         = 5, _("كود مصدري")
     PRESENTATION = 6, _("عرض تقديمي")
     OTHER        = 7, _("أخرى")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 🎓 لجان وجلسات المناقشة — Defense Committees & Sessions (P2)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class DefenseRoleChoices(BaseIntergerChoices):
+    CHAIR             = 1, _("رئيس اللجنة")
+    INTERNAL_EXAMINER = 2, _("ممتحن داخلي")
+    EXTERNAL_EXAMINER = 3, _("ممتحن خارجي")
+
+
+class DefenseSessionStatusChoices(BaseIntergerChoices):
+    SCHEDULED             = 1, _("مجدولة")
+    COMPLETED             = 2, _("مكتملة")
+    POSTPONED             = 3, _("مؤجلة")
+    CONDITIONAL_REVISIONS = 4, _("تعديلات مشروطة")
+    CANCELLED             = 5, _("ملغاة")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 🏅 اعتماد الدرجات — Grade Ratification Status (P2)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class GradeRatificationStatusChoices(BaseIntergerChoices):
+    DRAFT     = 1, _("مسودة")
+    SUBMITTED = 2, _("مرفوعة للاعتماد")
+    RATIFIED  = 3, _("معتمدة ومقفلة")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 📋 اجتماعات الإشراف والمخرجات المصنفة — Supervision & Deliverables (P2)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class AttendanceStatusChoices(BaseIntergerChoices):
+    PRESENT = 1, _("حاضر")
+    ABSENT  = 2, _("غائب")
+    EXCUSED = 3, _("بعذر")
+
+
+class DeliverableTypeChoices(BaseIntergerChoices):
+    GENERAL      = 1, _("تقرير تقدم عام")
+    SRS          = 2, _("وثيقة المتطلبات SRS")
+    DESIGN       = 3, _("التصميم والعمارة")
+    MIDTERM      = 4, _("التقرير النصفي")
+    FINAL_THESIS = 5, _("الأطروحة النهائية")
+    SLIDES       = 6, _("العرض التقديمي")
+    CODE_REPO    = 7, _("رابط الكود المصدري")
+    PLAGIARISM   = 8, _("تقرير فحص الانتحال")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ✉️ دعوات الانضمام للفرق — Team Invitations (P2)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class InvitationStatusChoices(BaseIntergerChoices):
+    PENDING   = 1, _("قيد الانتظار")
+    ACCEPTED  = 2, _("مقبولة")
+    DECLINED  = 3, _("مرفوضة")
+    CANCELLED = 4, _("ملغاة")
+    EXPIRED   = 5, _("منتهية الصلاحية")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 🔔 الإشعارات الداخلية — In-App Notifications (P2)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class NotificationCategoryChoices(BaseTextChoices):
+    TEAM     = 'team', _("الفرق")
+    PROPOSAL = 'proposal', _("خطط المشاريع")
+    ROADMAP  = 'roadmap', _("خارطة التقدم")
+    DEFENSE  = 'defense', _("المناقشات")
+    GRADING  = 'grading', _("التقييم والدرجات")
+    MEETING  = 'meeting', _("اجتماعات الإشراف")
+    SYSTEM   = 'system', _("النظام")
+
+
+class NotificationSeverityChoices(BaseTextChoices):
+    INFO    = 'info', _("معلومة")
+    SUCCESS = 'success', _("نجاح")
+    WARNING = 'warning', _("تنبيه")
+    ERROR   = 'error', _("هام")
+

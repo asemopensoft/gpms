@@ -1,6 +1,6 @@
 <template>
   <!-- Added by yousef -->
-  <Home profileRouter="StudentProfile">
+  <Home profileRouter="user-profile">
     <template v-slot:menu>
       
       <InstitutionSwitcher />
@@ -13,7 +13,6 @@ import { state } from "@/store/state";
 
 <script>
 import shared from "external-components";
-import connectWebSocket from "@/utils/notifications";
 import { useNotificationStore } from "@/store/notificationStore";
 export default {
   data() {
@@ -44,7 +43,7 @@ export default {
       this.dialog = true;
     },
     async logout() {
-      await this.$axios.post(this.url).then((e) => {
+      await this.$axios.post(this.url).then(() => {
         this.Websocket?.close();
         this.$institution.clearInstitution();
         shared.logOut();

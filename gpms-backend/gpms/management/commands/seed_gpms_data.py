@@ -419,7 +419,7 @@ class Command(BaseCommand):
 
             phases_data = [
                 ("P1", "تشكيل الفرق واختيار المشروع", "تكوين أعضاء الفريق وتقديم الطلبات وتحديد الفكرة المبدئية", 1),
-                ("P2", "تقديم مقترح المشروع (Proposal)", "صياغة المنهجية والمشكلة والحل المقترح ومراجعة المشرف", 2),
+                ("P2", "تقديم خطة المشروع", "صياغة المنهجية والمشكلة والحل المقترح ومراجعة المشرف", 2),
                 ("P3", "التحليل والتصميم المعماري", "هندسة المتطلبات والمخططات وتصميم قاعدة البيانات وواجهات المستخدم", 3),
                 ("P4", "التطوير البرمجي والاختبارات", "كتابة الأكواد، ربط الـ APIs، اختبار النظام وضمان الجودة", 4),
                 ("P5", "المناقشة والتحكيم النهائي", "توثيق التقرير النهائي وعرض المشروع أمام لجنة التحكيم الأكاديمية", 5),
@@ -436,19 +436,22 @@ class Command(BaseCommand):
                 )
             self.stdout.write(self.style.SUCCESS("✓ تم إنشاء الخارطة الإرشادية بمراحلها الخمس"))
 
-            # 8. فريق تجريبي نشط + مقترح معتمد
+            # 8. فريق تجريبي نشط + مقترح معتمد (QA-013: استخدام معرفات فعلية وملف PDF صالح)
+            from django.core.files.base import ContentFile
+            from gpms.services import ProposalService, SettingsService
+            current_year_id = SettingsService.get_current_academic_year_id(branch_id=college.id)
             sample_project = seeded_projects[0]
             team, _ = ProjectTeam.objects.get_or_create(
                 fk_project=sample_project,
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": 1,
+                    "fk_academic_year_id": current_year_id,
                     "fk_section_id": 101,
                     "min_size_at_creation": 3,
                     "capacity_snapshot": 5,
                     "status": TeamStatusChoices.APPROVED,
-                    "fk_approved_by": admin_user,
-                    "fk_supervisor_employee_id": 501,  # د. خالد منصور
+                    "fk_approved_by": created_users["chair"],
+                    "fk_supervisor_employee_id": created_users["supervisor"].id,
                     "approved_at": timezone.now(),
                     "decision_reason": "فريق مكتمل ومستوفٍ للشروط ومؤهل لبدء المشروع.",
                 }
@@ -465,23 +468,23 @@ class Command(BaseCommand):
                     fk_team=team,
                     fk_student_id=s_id,
                     defaults={
-                        "fk_student_batch_id": 202600 + s_id,
+                        "fk_student_batch_id": (current_year_id * 100) + s_id,
                         "status": MemberStatusChoices.ACTIVE,
                         "is_representative": is_rep,
                     }
                 )
 
-            # إنشاء بروبوزل للفريق
+            # إنشاء خطة مشروع للفريق
             prop, _ = StudentProposal.objects.get_or_create(
                 fk_team=team,
                 defaults={
-                    "title": "مقترح مشروع: نظام التشخيص الصدري الذكي PulseChest AI",
+                    "title": "خطة مشروع: نظام التشخيص الصدري الذكي PulseChest AI",
                     "status": ProposalStatusChoices.PENDING_SUPERVISOR_REVIEW,
                     "current_version": 1,
                 }
             )
 
-            ProposalVersion.objects.get_or_create(
+            pv, _ = ProposalVersion.objects.get_or_create(
                 fk_proposal=prop,
                 version_number=1,
                 defaults={
@@ -491,8 +494,12 @@ class Command(BaseCommand):
                     "methodology": "منهجية Agile Scrum موزعة على أربعة سبرنتات للتدريب والربط.",
                     "technologies": ["PyTorch", "FastAPI", "Vue.js", "PostgreSQL"],
                     "work_plan": "شهرين لإعداد البيانات وتدريب النموذج وشهرين لبناء الواجهة وربط النظام.",
+                    "team_snapshot": ProposalService.build_team_snapshot(team),
                 }
             )
+            if not pv.file:
+                pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+                pv.file.save("seed_proposal_v1.pdf", ContentFile(pdf_bytes), save=True)
             self.stdout.write(self.style.SUCCESS(f"✓ تم إنشاء فريق تجريبي متكامل (#{team.id}) ومقترح مشروع معتمد"))
 
             # 9. أسئلة شائعة وإعدادات النظام (FAQs & System Settings)
@@ -511,7 +518,7 @@ class Command(BaseCommand):
                     "نعم، يتيح النظام خيار (اقتراح فكرة طالب) وتخضع الفكرة لمراجعة القسم الأكاديمي والاعتماد قبل بدء العمل عليها."
                 ),
                 (
-                    "متى يُعتبر مقترح المشروع (Proposal) معتمداً نهائياً؟",
+                    "متى تُعتبر خطة المشروع معتمدة نهائياً؟",
                     "بعد مراجعة المشرف الأكاديمي أولاً وموافقته، ثم المصادقة النهائية من قبل رئيس القسم المختص."
                 )
             ]

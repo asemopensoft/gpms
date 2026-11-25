@@ -1,9 +1,9 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>نظام إدارة المشاريع البحثية</title>
+    <title>نظام إدارة مشاريع التخرج (GPMS)</title>
     <style>
       * {
         margin: 0;
@@ -170,7 +170,7 @@
           <img
             id="logo-loader"
             style="border-radius: 10px"
-            @error="localStorage.removeItem('logo')"
+            onerror="localStorage.removeItem('logo')"
             src=""
             alt=""
           />
@@ -182,9 +182,9 @@
       style="display: none; text-align: center; padding: 20px"
     >
       <h2 class="mt-5" style="color: #ff4d4d">
-        عذراٌ , حدث أثناء تحميل التطبيق
+        عذراً، حدث خطأ أثناء تحميل التطبيق
       </h2>
-      <p class="my-3">تأكد من اتصالك باللإنترنت وحاول مرة أخرى</p>
+      <p class="my-3">تأكد من اتصالك بالإنترنت وحاول مرة أخرى</p>
       <button
         onclick="location.reload()"
         style="

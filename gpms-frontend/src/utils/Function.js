@@ -16,7 +16,6 @@ export const getProfile = async function () {
     profile.username = response.username;
     profile.image_user = response.image_user;
     profile.org_logo = response.org_logo;
-    profile.org_logo = response.org_logo;
     profile.fk_user_type = response.fk_user_type;
     profile.zi = response.zi;
 
@@ -39,7 +38,9 @@ export const getProfile = async function () {
         authStore.setPermissions(data);
         authStore.isSuperUser = !!response.ib;
       }
-    } catch (_) {}
+    } catch (_err) {
+      // authStore may not be active outside Pinia context
+    }
   });
 };
 

@@ -1,13 +1,16 @@
-﻿"""
+"""
 gpms/apis/roadmap.py
-APIs ظ„ظ„ط®ط§ط±ط·ط© ط§ظ„ط²ظ…ظ†ظٹط© ط§ظ„ط³ظ†ظˆظٹط©طŒ طھطھط¨ط¹ طھظ‚ط¯ظ… ط§ظ„ظپط±ظ‚طŒ ظˆط§ظ„ط®ط¯ظ…ط§طھ ط§ظ„ظ…ط´طھط±ظƒط©
-طھط·ط¨ظ‚ ط§ظ„ظ‚ظˆط§ط¹ط¯: BR31â€“BR32 ظˆط§ظ„ظ…ط³ط§ط±ط§طھ: WF23â€“WF25.
+APIs للخارطة الزمنية السنوية، تتبع تقدم الفرق، والخدمات المشتركة
+تطبق القواعد: BR31–BR32 والمسارات: WF23–WF25.
 """
 from rest_framework.decorators import action
+from OpenSoftCoreV41.utils.helpers.exceptions import handle_exceptions
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
 from .base import GPMSScopedMVS
+from gpms.choices import GPMSRoleChoices, ProgressUpdateStatusChoices
+from gpms.permissions import GPMSAccessControl
 from gpms.models import (
     RoadmapTemplate,
     MasterRoadmapPhase,
@@ -25,7 +28,7 @@ from gpms.serializers import (
     TeamProgressUpdateSerializer,
     SharedServiceSerializer,
 )
-from gpms.services import ExecutionService
+from gpms.services import ExecutionService, UMSIntegrationBridge
 
 class RoadmapTemplateMVS(GPMSScopedMVS):
     queryset = RoadmapTemplate.objects.filter(
@@ -43,10 +46,15 @@ class RoadmapTemplateMVS(GPMSScopedMVS):
 
     @action(detail=True, methods=['post'], url_path='clone-to-yearly')
     def clone_to_yearly(self, request, pk=None):
-        """WF23 & BR32: ط§ط³طھظ†ط³ط§ط® ظ‚ط§ظ„ط¨ ط§ظ„ط®ط§ط±ط·ط© ط¥ظ„ظ‰ ط®ط·ط© ط³ظ†ظˆظٹط© ظ„ط¬ط§ظ…ط¹ط© ظˆط³ظ†ط© ط£ظƒط§ط¯ظٹظ…ظٹط©"""
+        """WF23 & BR32: استنساخ قالب الخارطة إلى خطة سنوية لجامعة وسنة أكاديمية"""
+        from gpms.services import SettingsService
         template = self.get_object()
-        academic_year_id = request.data.get('fk_academic_year_id') or request.data.get('academic_year_id') or 2026
         branch_id = request.data.get('fk_branch') or request.data.get('branch_id') or getattr(request.user, 'fk_organization_id', None)
+        academic_year_id = (
+            request.data.get('fk_academic_year_id')
+            or request.data.get('academic_year_id')
+            or SettingsService.get_current_academic_year_id(branch_id=int(branch_id) if branch_id else None)
+        )
 
         roadmap = ExecutionService.clone_template_to_yearly_roadmap(
             template=template,
@@ -57,7 +65,7 @@ class RoadmapTemplateMVS(GPMSScopedMVS):
         )
         return ResponseHandler.success(
             data=YearlyRoadmapSerializer(roadmap).data,
-            message='طھظ… ط§ط³طھظ†ط³ط§ط® ط§ظ„ط®ط§ط±ط·ط© ط§ظ„ط³ظ†ظˆظٹط© ظˆظ…ط±ط§ط­ظ„ظ‡ط§ ط¨ظ†ط¬ط§ط­'
+            message='تم استنساخ الخارطة السنوية ومراحلها بنجاح'
         )
 
 class MasterRoadmapPhaseMVS(GPMSScopedMVS):
@@ -93,6 +101,80 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
     serializer_class = TeamProgressUpdateSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = getattr(self.request, 'user', None)
+        if not user or not user.is_authenticated:
+            return qs.none()
+
+        if GPMSAccessControl.is_privileged_user(user):
+            return qs
+
+        if GPMSAccessControl.is_student_user(user):
+            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            if not s_dto:
+                return qs.none()
+            return qs.filter(
+                fk_team__members__fk_student_id=s_dto.student_id,
+                fk_team__members__is_deleted=False,
+            ).distinct()
+
+        if GPMSAccessControl.is_supervisor_user(user):
+            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            if not emp:
+                return qs.none()
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+
+        roles = GPMSAccessControl.get_user_roles(user)
+        if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
+            headed_sections = GPMSAccessControl.get_chair_section_ids(user)
+            if not headed_sections:
+                return qs.none()
+            return qs.filter(fk_team__fk_section_id__in=headed_sections)
+
+        if GPMSRoleChoices.R04_UNIVERSITY_ADMIN in roles or GPMSRoleChoices.R03_DATA_ENTRY in roles:
+            return qs
+
+        return qs.none()
+
+    def _require_direct_mutation_allowed(self, request, instance=None):
+        GPMSAccessControl.require_roles(
+            request.user,
+            [GPMSRoleChoices.R01_ADMIN, GPMSRoleChoices.R02_MINISTRY],
+            'لا يُسمح بتعديل أو حذف تحديثات التقدم مباشرة؛ فقط تقديم تحديث جديد أو مراجعته من المشرف.',
+        )
+        if instance is not None and (
+            instance.status in (ProgressUpdateStatusChoices.APPROVED, ProgressUpdateStatusChoices.REJECTED)
+            or instance.reviewed_at is not None
+        ):
+            raise ValidationException('لا يمكن تعديل أو حذف تحديث تقدم تمت مراجعته مسبقاً.')
+
+    @handle_exceptions
+    def create(self, request, *args, **kwargs):
+        GPMSAccessControl.require_roles(
+            request.user,
+            [
+                GPMSRoleChoices.R01_ADMIN,
+                GPMSRoleChoices.R02_MINISTRY,
+                GPMSRoleChoices.R07_STUDENT,
+            ],
+            'رفع تحديثات التقدم محصور بممثل الفريق أو الإدارة المركزية فقط.',
+        )
+        return super().create(request, *args, **kwargs)
+
+    @handle_exceptions
+    def update(self, request, *args, **kwargs):
+        self._require_direct_mutation_allowed(request, instance=self.get_object() if not isinstance(request.data, list) else None)
+        return super().update(request, *args, **kwargs)
+
+    @handle_exceptions
+    def partial_update(self, request, *args, **kwargs):
+        self._require_direct_mutation_allowed(request, instance=self.get_object() if not isinstance(request.data, list) else None)
+        return super().partial_update(request, *args, **kwargs)
+
+    def validate_destroy(self, instance):
+        self._require_direct_mutation_allowed(self.request, instance=instance)
+
     def perform_create(self, serializer):
         team = serializer.validated_data.get('fk_team')
         phase = serializer.validated_data.get('fk_yearly_roadmap_phase')
@@ -103,6 +185,8 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
             progress_percent=serializer.validated_data.get('progress_percent', 0),
             description=serializer.validated_data.get('description', ''),
             deliverables=serializer.validated_data.get('deliverables', []),
+            deliverable_type=serializer.validated_data.get('deliverable_type', 1),
+            repository_url=serializer.validated_data.get('repository_url'),
             attachment=self.request.FILES.get('attachment') or serializer.validated_data.get('attachment'),
             request=self.request,
         )
@@ -110,12 +194,23 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
         return instance
 
     @action(detail=True, methods=['post', 'patch'], url_path='review')
+    @handle_exceptions
     def review(self, request, pk=None):
-        """WF25: ظ…ط±ط§ط¬ط¹ط© ط§ظ„ظ…ط´ط±ظپ ط§ظ„ط£ظƒط§ط¯ظٹظ…ظٹ ظ„طھط­ط¯ظٹط« طھظ‚ط¯ظ… ط§ظ„ظپط±ظٹظ‚"""
+        """WF25: مراجعة المشرف الأكاديمي لتحديث تقدم الفريق"""
+        GPMSAccessControl.require_roles(
+            request.user,
+            [
+                GPMSRoleChoices.R01_ADMIN,
+                GPMSRoleChoices.R02_MINISTRY,
+                GPMSRoleChoices.R05_DEPT_HEAD,
+                GPMSRoleChoices.R06_SUPERVISOR,
+            ],
+            'مراجعة تحديثات تقدم الفريق محصورة بالمشرف الأكاديمي المعين أو الإدارة المركزية.',
+        )
         progress_update = self.get_object()
         status = request.data.get('status')
         if not status:
-            raise ValidationException('ظٹط¬ط¨ طھط­ط¯ظٹط¯ ظ‚ط±ط§ط± ظ…ط±ط§ط¬ط¹ط© ط§ظ„طھظ‚ط¯ظ….')
+            raise ValidationException('يجب تحديد قرار مراجعة التقدم.')
 
         progress_update = ExecutionService.review_progress_update(
             progress_update=progress_update,
@@ -126,7 +221,7 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
         )
         return ResponseHandler.success(
             data=TeamProgressUpdateSerializer(progress_update).data,
-            message='طھظ… طھط³ط¬ظٹظ„ ظ…ط±ط§ط¬ط¹ط© ط§ظ„ظ…ط´ط±ظپ ظ„طھظ‚ط¯ظ… ط§ظ„ظپط±ظٹظ‚ ط¨ظ†ط¬ط§ط­'
+            message='تم تسجيل مراجعة المشرف لتقدم الفريق بنجاح'
         )
 
 class SharedServiceMVS(GPMSScopedMVS):

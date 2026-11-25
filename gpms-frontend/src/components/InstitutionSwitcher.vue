@@ -1,61 +1,48 @@
 <template>
-
-  <v-menu v-if="loaded && $state?.fk_user_type == 5 && currentInstitution">
+  <!-- Active College / Institution Switcher (VQA-006 & VQA-018 responsive fix) -->
+  <v-menu v-if="loaded && currentInstitution" offset="8" location="bottom end">
     <template #activator="{ props }">
       <v-btn
         v-bind="props"
-        block
-        class="justify-space-between"
-        max-width="180px"
-        min-width="140px"
+        variant="tonal"
+        color="primary"
+        size="small"
+        rounded="lg"
+        class="inst-switcher-btn"
+        :aria-label="getOrgName(currentInstitution)"
+        :title="getOrgName(currentInstitution)"
       >
-        <span dir="ltr">
-          {{ currentmychieldren?.name }}
+        <v-icon size="17" class="flex-shrink-0">mdi-domain</v-icon>
+        <span class="inst-switcher-label d-none d-lg-inline ms-1 text-truncate">
+          {{ getOrgName(currentInstitution) }}
         </span>
-        <v-icon class="mx-1">mdi-chevron-down</v-icon>
+        <v-icon size="15" class="d-none d-lg-inline ms-1 flex-shrink-0">mdi-chevron-down</v-icon>
       </v-btn>
     </template>
-    <v-list>
-      <v-list-item v-for="stu in mychieldren" :key="stu.id" @click="switchChild(stu)">
-        <v-list-item-title>{{ stu.name }}</v-list-item-title>
-        <template #append>
-          <v-icon v-if="stu.id === currentmychieldren?.id" color="primary"
-            >mdi-check</v-icon
-          >
-        </template>
-      </v-list-item>
-    </v-list>
+    <v-card min-width="250" rounded="lg" class="navbar-profile-card">
+      <div class="px-3 py-2 border-b text-caption font-weight-bold text-medium-emphasis">
+        {{ getOrgName(currentInstitution) }}
+      </div>
+      <v-list density="compact" nav class="pa-2">
+        <v-list-item
+          v-for="org in institutions"
+          :key="org.id"
+          :active="org.id === currentInstitution?.id"
+          color="primary"
+          rounded="lg"
+          @click="switchOrg(org)"
+        >
+          <v-list-item-title class="font-weight-medium">{{ getOrgName(org) }}</v-list-item-title>
+          <v-list-item-subtitle v-if="getSystemTypeLabel(org)" class="text-caption">
+            {{ getSystemTypeLabel(org) }}
+          </v-list-item-subtitle>
+          <template #append>
+            <v-icon v-if="org.id === currentInstitution?.id" color="primary" size="18">mdi-check</v-icon>
+          </template>
+        </v-list-item>
+      </v-list>
+    </v-card>
   </v-menu>
-  <v-menu v-if="loaded && currentInstitution">
-    <template #activator="{ props }">
-      <v-btn
-        v-bind="props"
-        block
-        class="justify-space-between"
-        max-width="180px"
-        min-width="140px"
-      >
-        <span style="text-wrap">
-          {{ currentInstitution?.name }}
-        </span>
-        <v-icon class="mx-1">mdi-chevron-down</v-icon>
-      </v-btn>
-    </template>
-    <v-list>
-      <v-list-item v-for="org in institutions" :key="org.id" @click="switchOrg(org)">
-        <v-list-item-title class="font-weight-medium">{{ org.name }}</v-list-item-title>
-        <v-list-item-subtitle v-if="org.system_type_display" class="text-caption">
-          {{ org.system_type_display }}
-        </v-list-item-subtitle>
-        <template #append>
-          <v-icon v-if="org.id === currentInstitution?.id" color="primary"
-            >mdi-check</v-icon
-          >
-        </template>
-      </v-list-item>
-    </v-list>
-  </v-menu>
-  <v-skeleton-loader v-else type="button" />
 </template>
 
 <script>
@@ -63,26 +50,48 @@ export default {
   name: "InstitutionSwitcher",
   computed: {
     institutions() {
-      return this.$institution.states.institutions;
-    },
-    mychieldren() {
-      return this.$institution.states.children;
+      return this.$institution?.states?.institutions || [];
     },
     currentInstitution() {
-      return this.$institution.states.currentInstitution;
-    },
-    currentmychieldren() {
-      return this.$institution.states.currentChild;
-    },
-    currentName() {
-      return this.currentInstitution?.name || "+++";
+      return this.$institution?.states?.currentInstitution || null;
     },
     loaded() {
-      return this.$institution.states?.loaded || "+22++";
+      return Boolean(this.$institution?.states?.loaded);
+    },
+    isEnglish() {
+      return this.$i18n?.locale === "en";
     },
   },
 
   methods: {
+    getOrgName(org) {
+      if (!org) return "";
+      if (this.isEnglish) {
+        return org.name_en || org.name_ar || org.name || "";
+      }
+      return org.name_ar || org.name || org.name_en || "";
+    },
+    getSystemTypeLabel(org) {
+      if (!org) return "";
+      const raw = String(org.system_type_display || org.system_type || "").trim();
+      if (!raw) return "";
+      const lower = raw.toLowerCase();
+      if (
+        raw === "النظام الجامعي" ||
+        lower === "university" ||
+        lower === "university system"
+      ) {
+        return this.isEnglish ? "University System" : "النظام الجامعي";
+      }
+      if (
+        raw === "النظام المدرسي" ||
+        lower === "school" ||
+        lower === "school system"
+      ) {
+        return this.isEnglish ? "School System" : "النظام المدرسي";
+      }
+      return raw;
+    },
     switchOrg(org) {
       this.$institution.switchInstitution(org);
       const child = this.$route?.matched;
@@ -91,20 +100,31 @@ export default {
       }
       this.$emit("changed", org);
     },
-    switchChild(stu) {
-      this.$institution.switchChildren(stu);
-      const child = this.$route?.matched;
-      if (child.length > 2) {
-        this.$router.push({ name: child[1].name || "/" });
-      }
-      this.$emit("changed", stu);
-    },
   },
 };
 </script>
+
 <style scoped>
-span {
-  overflow-wrap: break-word;
-  text-wrap: wrap;
+.inst-switcher-btn {
+  min-width: 34px !important;
+  height: 34px !important;
+  padding-inline: 8px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+}
+
+.inst-switcher-label {
+  max-width: 140px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+@media (max-width: 600px) {
+  .inst-switcher-btn {
+    width: 32px !important;
+    min-width: 32px !important;
+    height: 32px !important;
+    padding-inline: 0 !important;
+  }
 }
 </style>

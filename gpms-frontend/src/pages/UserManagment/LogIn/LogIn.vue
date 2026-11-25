@@ -15,7 +15,7 @@
           {{ new Date().getFullYear() }}
         </span>
         <span v-else>
-          All Rights Reserved - University Management System
+          All Rights Reserved - {{ $t("systemName") }}
           {{ new Date().getFullYear() }}
         </span>
       </p>
@@ -30,19 +30,14 @@ import bg from "@/assets/bgUds.jpg";
 import { useI18n } from "vue-i18n";
 import shared from "external-components";
 import { startProject } from "@/main";
-import { useRouter, useRoute } from "vue-router";
 import router from "@/router";
 import { state } from "@/store/state";
 
-
-const route = useRoute();
 const instance = getCurrentInstance();
 
 const { locale } = useI18n();
 
 const login = shared.LogIn;
-
-const systemName = "نظام المنصة الموحد";
 
 const loading = ref(false);
 

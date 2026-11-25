@@ -53,7 +53,7 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.AnonRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'login': config('API_THROTTLE_LOGIN', default='1000/hour'),
+        'login': config('API_THROTTLE_LOGIN', default='60/hour'),
         'anon': config('API_THROTTLE_ANON', default='1000/hour'),
         'user': config('API_THROTTLE_USER', default='5000/hour'),
     },

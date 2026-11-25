@@ -12,6 +12,10 @@ from .proposal_service import ProposalService
 from .suggestion_service import SuggestionService
 from .execution_service import ExecutionService
 from .evaluation_service import EvaluationService
+from .notification_service import NotificationService
+from .defense_service import DefenseService
+from .grading_service import GradingService
+from .supervision_service import SupervisionService
 
 __all__ = [
     'AuditService',
@@ -27,4 +31,8 @@ __all__ = [
     'SuggestionService',
     'ExecutionService',
     'EvaluationService',
+    'NotificationService',
+    'DefenseService',
+    'GradingService',
+    'SupervisionService',
 ]

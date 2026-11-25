@@ -17,10 +17,25 @@ gpms/management/commands/seed_gpms_demo_data.py
 12. سجلات التدقيق والأمان
 """
 from django.core.management.base import BaseCommand
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
-from datetime import timedelta, date
+from datetime import timedelta, date, time
+from decimal import Decimal
 from django.contrib.auth.hashers import make_password
+from gpms.services import ProposalService, SettingsService, GradingService
+
+
+def _make_demo_pdf(filename: str, label: str) -> ContentFile:
+    """QA-013: توليد ملف PDF صالح (%PDF-1.4) للبيانات التجريبية لتفادي ProposalVersion بدون ملف."""
+    payload = (
+        f"%PDF-1.4\n"
+        f"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        f"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n"
+        f"% GPMS Demo Proposal: {label}\n"
+        f"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+    ).encode("utf-8")
+    return ContentFile(payload, name=filename)
 
 from OpenSoftCoreV41.usermanager.models.User import User
 from OpenSoftCoreV41.common.models.Branch import Organization
@@ -31,19 +46,26 @@ from gpms.models import (
     OutputType, ProjectTrack, DifficultyLevel, TargetSector, Tag,
     SuggestedProject, SuggestedProjectRevision, SuggestedProjectSpecialization, SuggestedProjectLevel,
     SuggestedProjectUniversity, ProjectPublicationDecision, ProjectTag, ExecutedProject,
-    ProjectTeam, TeamMember, TeamDecisionLog, TeamJoinRequest, TeamWithdrawalRequest,
+    ProjectTeam, TeamMember, TeamDecisionLog, TeamJoinRequest, TeamWithdrawalRequest, TeamInvitation,
     StudentSuggestion, StudentProposal, ProposalVersion, ProposalReview, ProposalChairDecision,
     JourneyStep, CriteriaSet, SelectionCriterion,
     RoadmapTemplate, MasterRoadmapPhase, YearlyRoadmap, YearlyRoadmapPhase, TeamProgressUpdate, SharedService,
     FAQCategory, FAQ, ContentPage, Announcement, EcosystemNode, SystemSetting,
-    ContactInquiry, AuditLog
+    ContactInquiry, AuditLog,
+    DefenseCommittee, DefenseCommitteeMember, DefenseSession,
+    GradeScheme, TeamGradeRecord, StudentIndividualGrade,
+    SupervisionMeeting, MeetingAttendance,
+    GPMSNotification,
 )
 from gpms.choices import (
     PublicationStatusChoices, RevisionReviewStatusChoices, ExecutedProjectStatusChoices,
     TeamStatusChoices, MemberStatusChoices,
-    JoinRequestStatusChoices, WithdrawalRequestStatusChoices,
+    JoinRequestStatusChoices, WithdrawalRequestStatusChoices, InvitationStatusChoices,
     ProposalStatusChoices, DecisionChoices, SuggestionStatusChoices,
-    ProgressUpdateStatusChoices,
+    ProgressUpdateStatusChoices, DeliverableTypeChoices,
+    DefenseRoleChoices, DefenseSessionStatusChoices,
+    GradeRatificationStatusChoices, AttendanceStatusChoices,
+    NotificationCategoryChoices, NotificationSeverityChoices,
 )
 
 
@@ -125,9 +147,21 @@ class Command(BaseCommand):
                 ("student_omar", "omar.member@gpms.edu", "عمر", "سالم (عضو الفريق الأول)", ut_student, False, False, False),
                 ("student_sara", "sara.member@gpms.edu", "سارة", "أحمد (عضو الفريق الأول)", ut_student, False, False, False),
                 ("student_tariq", "tariq.student@gpms.edu", "طارق", "محمد (ممثل الفريق الثاني)", ut_student, False, False, False),
+                ("student_noor", "noor.student@gpms.edu", "نور", "الهدى (عضو الفريق الثاني)", ut_student, False, False, False),
+                ("student_faisal", "faisal.student@gpms.edu", "فيصل", "العمري (عضو الفريق الثاني)", ut_student, False, False, False),
                 ("student_hind", "hind.student@gpms.edu", "هند", "مصطفى (ممثلة الفريق الثالث)", ut_student, False, False, False),
                 ("student_yasser", "yasser.student@gpms.edu", "ياسر", "عبدالله (طالب مؤهل متاح للانضمام)", ut_student, False, False, False),
             ]
+            CustomGroup = User._meta.get_field('groups').related_model
+            user_group_map = {
+                "admin": "GPMS Administrators",
+                "coordinator": "GPMS Administrators",
+                "data_entry": "GPMS Data Entry",
+                "uni_admin": "GPMS University Admins",
+                "chair": "GPMS Department Heads",
+                "supervisor": "GPMS Supervisors",
+                "supervisor_salem": "GPMS Supervisors",
+            }
             users = {}
             for uname, email, fname, lname, utype, is_staff, is_super, is_mgr in users_spec:
                 u, _ = User.objects.update_or_create(
@@ -146,6 +180,11 @@ class Command(BaseCommand):
                         "is_approved": True,
                     }
                 )
+                grp_name = user_group_map.get(uname, "GPMS Students" if utype.id == 2 else None)
+                if grp_name:
+                    grp = CustomGroup.objects.filter(name_en=grp_name).first()
+                    if grp:
+                        u.groups.add(grp)
                 users[uname] = u
             self.stdout.write(self.style.SUCCESS(f"✓ المستخدمون والمؤسسات جاهزة ({len(users)} مستخدمين)"))
 
@@ -477,53 +516,62 @@ class Command(BaseCommand):
             # ─────────────────────────────────────────────────────────────
             # 4. الفرق والعضويات والطلبات (Teams & Memberships)
             # ─────────────────────────────────────────────────────────────
-            # Team 1: معتمد ونشط
+            # Team 1: معتمد وقيد التنفيذ (متوافق مع البروبوزل FINAL_APPROVED و BR23)
+            current_year_id = SettingsService.get_current_academic_year_id(branch_id=college.id)
             team1, _ = ProjectTeam.objects.update_or_create(
                 fk_project=projects["PRJ-2026-001"],
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": 2026,
+                    "fk_academic_year_id": current_year_id,
                     "fk_section_id": 101,
-                    "min_size_at_creation": 3,
+                    "min_size_at_creation": 2,
                     "capacity_snapshot": 5,
-                    "status": TeamStatusChoices.APPROVED,
+                    "status": TeamStatusChoices.IN_PROGRESS,
                     "fk_supervisor_employee_id": users["supervisor"].id,
                     "fk_approved_by": users["chair"],
-                    "approved_at": timezone.now() - timedelta(days=30),
-                    "decision_reason": "فريق مكتمل ومؤهل أكاديمياً لبدء مشروع التشخيص الصدري.",
+                    "approved_at": timezone.now() - timedelta(days=5),
+                    "decision_reason": "فريق مكتمل ومؤهل أكاديمياً وتم اعتماد مقترحه نهائياً لبدء التنفيذ.",
                 }
             )
-            # أعضاء الفريق 1
+            # أعضاء الفريق 1 (3 أعضاء > الحد الأدنى 2 — يسمح باختبار طلب الانسحاب BR23)
             tm1_lead, _ = TeamMember.objects.update_or_create(
                 fk_team=team1, fk_student_id=users["student_lead"].id,
-                defaults={"fk_student_batch_id": 2026, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=35)}
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=35)}
             )
             tm1_m1, _ = TeamMember.objects.update_or_create(
                 fk_team=team1, fk_student_id=users["student_omar"].id,
-                defaults={"fk_student_batch_id": 2026, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=33)}
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=33)}
             )
             tm1_m2, _ = TeamMember.objects.update_or_create(
                 fk_team=team1, fk_student_id=users["student_sara"].id,
-                defaults={"fk_student_batch_id": 2026, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=32)}
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=32)}
             )
 
-            # Team 2: بانتظار الاعتماد (Pending Approval)
+            # Team 2: بانتظار الاعتماد (Pending Approval) — 3 أعضاء مستوفين للحد الأدنى 3 وبدون مشرف قبل الاعتماد (QA-013)
             team2, _ = ProjectTeam.objects.update_or_create(
                 fk_project=projects["PRJ-2026-003"],
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": 2026,
+                    "fk_academic_year_id": current_year_id,
                     "fk_section_id": 101,
                     "min_size_at_creation": 3,
                     "capacity_snapshot": 4,
                     "status": TeamStatusChoices.PENDING_APPROVAL,
-                    "fk_supervisor_employee_id": users["supervisor_salem"].id,
-                    "decision_reason": "تم استكمال الحد الأدنى وبانتظار اعتماد رئيس القسم وتعيين المشرف رسمياً.",
+                    "fk_supervisor_employee_id": None,
+                    "decision_reason": "تم استكمال الحد الأدنى (3 طلاب) وبانتظار اعتماد رئيس القسم وتعيين المشرف رسمياً.",
                 }
             )
             tm2_m1, _ = TeamMember.objects.update_or_create(
                 fk_team=team2, fk_student_id=users["student_tariq"].id,
-                defaults={"fk_student_batch_id": 2026, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=10)}
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=10)}
+            )
+            TeamMember.objects.update_or_create(
+                fk_team=team2, fk_student_id=users["student_noor"].id,
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=9)}
+            )
+            TeamMember.objects.update_or_create(
+                fk_team=team2, fk_student_id=users["student_faisal"].id,
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=8)}
             )
 
             # Team 3: قيد التشكيل (Forming)
@@ -531,7 +579,7 @@ class Command(BaseCommand):
                 fk_project=projects["PRJ-2026-002"],
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": 2026,
+                    "fk_academic_year_id": current_year_id,
                     "fk_section_id": 102,
                     "min_size_at_creation": 2,
                     "capacity_snapshot": 4,
@@ -541,7 +589,7 @@ class Command(BaseCommand):
             )
             tm3_m1, _ = TeamMember.objects.update_or_create(
                 fk_team=team3, fk_student_id=users["student_hind"].id,
-                defaults={"fk_student_batch_id": 2026, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=5)}
+                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=5)}
             )
 
             stats['ProjectTeam'] = ProjectTeam.objects.count()
@@ -675,7 +723,8 @@ class Command(BaseCommand):
                     "current_version": 2,
                 }
             )
-            # النسخة 1 (طُلب عليها تعديل)
+            # النسخة 1 (طُلب عليها تعديل) مع ملف PDF صالح ولقطة الفريق (QA-013)
+            team1_snap = ProposalService.build_team_snapshot(team1)
             pv1, _ = ProposalVersion.objects.update_or_create(
                 fk_proposal=prop1,
                 version_number=1,
@@ -686,8 +735,11 @@ class Command(BaseCommand):
                     "methodology": "منهجية Scrum سريعة وتدريب على مجموعة بيانات ChestX-ray14.",
                     "technologies": ["PyTorch", "FastAPI", "Vue.js"],
                     "work_plan": "المرحلة الأولى: جمع البيانات، المرحلة الثانية: التدريب.",
+                    "team_snapshot": team1_snap,
                 }
             )
+            if not pv1.file:
+                pv1.file.save("demo_team1_v1.pdf", _make_demo_pdf("demo_team1_v1.pdf", "PulseChest AI v1"), save=True)
             # النسخة 2 (النسخة النهائية المعتمدة)
             pv2, _ = ProposalVersion.objects.update_or_create(
                 fk_proposal=prop1,
@@ -699,8 +751,11 @@ class Command(BaseCommand):
                     "methodology": "منهجية Agile Scrum على 4 مراحل محكمة تشمل التحقق الأخلاقي واختبارات الأمان وحماية بيانات المرضى وفق معايير HIPAA.",
                     "technologies": ["PyTorch", "Vision Transformers", "FastAPI", "Vue.js 3", "PostgreSQL", "Docker"],
                     "work_plan": "الجدول الزمني المفصل: شهران لإعداد وتصفية البيانات الطبية، شهران لتدريب النماذج وتقييمها، شهران لتطوير الواجهات والـ APIs، وشهران للاختبارات والمناقشة.",
+                    "team_snapshot": team1_snap,
                 }
             )
+            if not pv2.file:
+                pv2.file.save("demo_team1_v2.pdf", _make_demo_pdf("demo_team1_v2.pdf", "PulseChest AI v2"), save=True)
 
             # مراجعات المشرف على النسخ
             # تقييم المعايير
@@ -729,31 +784,31 @@ class Command(BaseCommand):
                     "decision": DecisionChoices.APPROVED,
                     "score": 94.00,
                     "criterion_scores": {"أصالة الفكرة": 24, "المنهجية": 24, "الجدوى": 23, "خطة العمل": 23},
-                    "review_notes": "تمت معالجة جميع الملاحظات بصورة ممتازة. البروبوزل مكتمل فنياً وأوصي بالاعتماد النهائي.",
+                    "review_notes": "تمت معالجة جميع الملاحظات بصورة ممتازة. خطة المشروع مكتملة فنياً وأوصي بالاعتماد النهائي.",
                 }
             )
 
-            # قرار رئيس القسم على البروبوزل
+            # قرار رئيس القسم على خطة المشروع
             ProposalChairDecision.objects.get_or_create(
                 fk_proposal=prop1,
                 fk_version=pv2,
                 defaults={
                     "fk_actor": users["chair"],
                     "decision": DecisionChoices.APPROVED,
-                    "reason": "موافقة نهائية على مقترح المشروع بعد استيفاء توصيات المشرف الأكاديمي وجاهزية الفريق.",
+                    "reason": "موافقة نهائية على خطة المشروع بعد استيفاء توصيات المشرف الأكاديمي وجاهزية الفريق.",
                 }
             )
 
-            # البروبوزل للفريق 2 (قيد مراجعة المشرف)
+            # خطة المشروع للفريق 2 (بانتظار اعتماد الفريق وفق WF12/BR26 — QA-013)
             prop2, _ = StudentProposal.objects.update_or_create(
                 fk_team=team2,
                 defaults={
-                    "title": "مقترح مشروع: منصة التحقق من الشهادات والوثائق الأكاديمية عبر البلوكشين",
-                    "status": ProposalStatusChoices.PENDING_SUPERVISOR_REVIEW,
+                    "title": "خطة مشروع: منصة التحقق من الشهادات والوثائق الأكاديمية عبر البلوكشين",
+                    "status": ProposalStatusChoices.WAITING_TEAM_APPROVAL,
                     "current_version": 1,
                 }
             )
-            ProposalVersion.objects.update_or_create(
+            pv2_t2, _ = ProposalVersion.objects.update_or_create(
                 fk_proposal=prop2,
                 version_number=1,
                 defaults={
@@ -763,21 +818,24 @@ class Command(BaseCommand):
                     "methodology": "تصميم معماري وتجربة العقود الذكية على شبكة محلية.",
                     "technologies": ["Solidity", "Django", "Vue.js", "PostgreSQL"],
                     "work_plan": "3 أشهر للعقود الذكية و3 أشهر للنظام والربط.",
+                    "team_snapshot": ProposalService.build_team_snapshot(team2),
                 }
             )
+            if not pv2_t2.file:
+                pv2_t2.file.save("demo_team2_v1.pdf", _make_demo_pdf("demo_team2_v1.pdf", "Blockchain Certs v1"), save=True)
 
             stats['StudentProposal'] = StudentProposal.objects.count()
             stats['ProposalVersion'] = ProposalVersion.objects.count()
             stats['ProposalReview'] = ProposalReview.objects.count()
             stats['ProposalChairDecision'] = ProposalChairDecision.objects.count()
-            self.stdout.write(self.style.SUCCESS("✓ البروبوزلات وإصداراتها ودورة المراجعات والاعتمادات مكتملة"))
+            self.stdout.write(self.style.SUCCESS("✓ خطط المشاريع وإصداراتها ودورة المراجعات والاعتمادات مكتملة"))
 
             # ─────────────────────────────────────────────────────────────
             # 6. الدليل الأكاديمي والتقييم (Academic Guide & Evaluation)
             # ─────────────────────────────────────────────────────────────
             journey_steps_data = [
                 (1, "استكشاف الأفكار وتشكيل الفريق", "2 - 3 أسابيع", "mdi-account-multiple-plus", "اختيار فكرة المشروع المقترح من بنك المشاريع وتكوين الفريق وفق ضوابط التخصص والسعة.", "يقوم ممثل الفريق باستعراض المشاريع المتاحة في بنك الأفكار والتواصل مع زملائه للتنسيق وتقديم طلب تشكيل الفريق.", ["تأكد من تنوع مهارات أعضاء الفريق", "التزم بالسعة المحددة لكل مشروع"], ["فريق النخبة المكون من 3 طلاب تخصصات متكاملة"], True),
-                (2, "صياغة مقترح المشروع (Proposal)", "3 - 4 أسابيع", "mdi-file-document-edit-outline", "كتابة وثيقة المقترح الأولي متضمنة بيان المشكلة، الحل المقترح، والمنهجية والجدول الزمني.", "تعبئة نموذج البروبوزل المعتمد ورفعه عبر النظام لمراجعة المشرف الأكاديمي وتصحيح الملاحظات قبل اعتماد رئيس القسم.", ["ركز على وضوح المشكلة وواقعيتها", "حدد التقنيات المبررة فنياً"], ["نموذج بروبوزل نظام التشخيص الطبي"], True),
+                (2, "صياغة خطة المشروع", "3 - 4 أسابيع", "mdi-file-document-edit-outline", "كتابة وثيقة خطة المشروع الأولية متضمنة بيان المشكلة، الحل المقترح، والمنهجية والجدول الزمني.", "تعبئة نموذج خطة المشروع المعتمد ورفعه عبر النظام لمراجعة المشرف الأكاديمي وتصحيح الملاحظات قبل اعتماد رئيس القسم.", ["ركز على وضوح المشكلة وواقعيتها", "حدد التقنيات المبررة فنياً"], ["نموذج خطة مشروع نظام التشخيص الطبي"], True),
                 (3, "التحليل وتحديد المتطلبات", "4 - 5 أسابيع", "mdi-chart-tree", "هندسة المتطلبات الوظيفية وغير الوظيفية ورسم مخططات الاستخدام والنشاط.", "استخراج متطلبات النظام، إعداد حالات الاستخدام Use Cases، ومواصفات أمان وخصوصية البيانات.", ["استخدم معايير UML المعتمدة", "حدد قيود الأداء بدقة"], ["مخطط تدفق البيانات للمنصة السحابية"], True),
                 (4, "التصميم المعماري وقواعد البيانات", "4 - 6 أسابيع", "mdi-database-cog-outline", "تصميم قاعدة البيانات، مخطط الكيانات والعلاقات ERD، وهندسة واجهات المستخدم UI/UX.", "بناء معمارية البرمجيات، تصميم جداول قاعدة البيانات مع مراعاة Normalization وتطوير النماذج الأولية للواجهات Wireframes.", ["صمم واجهات مريحة للمستخدم", "اهتم بأمان قواعد البيانات وفهارس البحث"], ["مخطط العلاقات لقاعدة بيانات المستشفى"], True),
                 (5, "التطوير البرمجي واختبارات الجودة", "8 - 10 أسابيع", "mdi-code-tags-check", "كتابة الأكواد البرمجية، بناء الـ APIs، إجراء الاختبارات الوحدوية وتكامل النظام.", "تنفيذ المهام عبر Sprint متتالية، استخدام أنظمة التحكم بالإصدارات Git، وإجراء اختبارات الوحدة واختبارات التكامل وتأمين النظام.", ["طبق مبادئ Clean Code", "أجرِ اختبارات أمان واختراق استباقية"], ["اختبارات جودة APIs لمنصة التحقق"], True),
@@ -831,7 +889,7 @@ class Command(BaseCommand):
 
             master_phases_data = [
                 ("M1", "المرحلة الأولى: التكوين والإطلاق", "تشكيل الفريق، الاتفاق على الفكرة وتحديد النطاق الأولي", 1),
-                ("M2", "المرحلة الثانية: المقترح الأكاديمي والتحليل", "كتابة البروبوزل، موافقة المشرف، واعتماد رئيس القسم", 2),
+                ("M2", "المرحلة الثانية: خطة المشروع والتحليل", "كتابة خطة المشروع، موافقة المشرف، واعتماد رئيس القسم", 2),
                 ("M3", "المرحلة الثالثة: البناء الهندسي والتطوير", "تصميم قواعد البيانات والواجهات وكتابة الأكواد والـ APIs", 3),
                 ("M4", "المرحلة الرابعة: التحقق وضمان الجودة", "الاختبارات الشاملة، تجربة المستخدم، وحل الثغرات البرمجية", 4),
                 ("M5", "المرحلة الخامسة: التوثيق والتحكيم الختامي", "تسليم التقرير النهائي والمناقشة العلنية وإصدار الدرجات", 5),
@@ -857,7 +915,7 @@ class Command(BaseCommand):
 
             y_phases = [
                 ("Q1", "الفصل الأول: إطلاق البنك وتشكيل الفرق", date(2026, 9, 1), date(2026, 10, 15), 1),
-                ("Q2", "الفصل الأول: اعتماد البروبوزل والتحليل", date(2026, 10, 16), date(2026, 12, 31), 2),
+                ("Q2", "الفصل الأول: اعتماد خطة المشروع والتحليل", date(2026, 10, 16), date(2026, 12, 31), 2),
                 ("Q3", "الفصل الثاني: التطوير البرمجي واختبارات النماذج", date(2027, 1, 15), date(2027, 4, 30), 3),
                 ("Q4", "الفصل الثاني: تسليم المشاريع والمناقشة النهائية", date(2027, 5, 1), date(2027, 6, 20), 4),
             ]
@@ -885,8 +943,8 @@ class Command(BaseCommand):
                     defaults={
                         "fk_submitted_by_student_id": users["student_lead"].id,
                         "progress_percent": 100,
-                        "description": "تم استكمال تشكيل الفريق وتوزيع الأدوار واعتماد البروبوزل النهائي بنجاح.",
-                        "deliverables": ["وثيقة البروبوزل المعتمدة v2", "خطة توزيع المهام"],
+                        "description": "تم استكمال تشكيل الفريق وتوزيع الأدوار واعتماد خطة المشروع النهائية بنجاح.",
+                        "deliverables": ["وثيقة خطة المشروع المعتمدة v2", "خطة توزيع المهام"],
                         "status": ProgressUpdateStatusChoices.APPROVED,
                         "supervisor_feedback": "إنجاز ممتاز ومطابق للجدول الزمني المعتمد.",
                         "fk_reviewed_by_employee_id": users["supervisor"].id,
@@ -915,7 +973,7 @@ class Command(BaseCommand):
             # ─────────────────────────────────────────────────────────────
             faq_categories_data = [
                 ("السياسات العامة وتشكيل الفرق", "General Policies & Teams", 1),
-                ("مقترحات المشاريع والاعتماد", "Proposals & Approvals", 2),
+                ("أفكار وخطط المشاريع والاعتماد", "Proposals & Approvals", 2),
                 ("الإشراف الأكاديمي والتقييم النهائي", "Supervision & Evaluation", 3),
             ]
             fcats = {}
@@ -928,8 +986,8 @@ class Command(BaseCommand):
                 (fcats["السياسات العامة وتشكيل الفرق"], "ما هي شروط أهلية الطالب للتقديم على مشروع التخرج؟", "يجب أن يكون الطالب مسجلاً بنشاط (مستمر)، وأنجز ما لا يقل عن 80% من ساعات الخطة الدراسية، وألا يكون لديه حظر أكاديمي أو إنذارات تعليق قيد.", 1),
                 (fcats["السياسات العامة وتشكيل الفرق"], "هل يجوز للطالب أن يكون عضواً في أكثر من فريق في نفس الوقت؟", "لا، قواعد العمل تمنع منعاً باتاً ازدواجية العضوية النشطة للطالب في أكثر من فريق مشاريع في الفصل الدراسي الواحد.", 2),
                 (fcats["السياسات العامة وتشكيل الفرق"], "ما هو الإجراء عند رغبة عضو في الانسحاب من الفريق؟", "يقدم العضو طلب انسحاب رسمي موضحاً الأسباب عبر شاشة طلبات الانسحاب، ويخضع الطلب لموافقة ممثل الفريق واعتماد منسق المشاريع.", 3),
-                (fcats["مقترحات المشاريع والاعتماد"], "هل يمكن تقديم فكرة مشروع من خارج بنك المشاريع المقترحة؟", "نعم، تتيح المنظومة شاشة (اقتراح فكرة طالب)، وتتم مراجعتها من قبل القسم الأكاديمي، وفي حال قبولها تُعتمد كمشروع رسمي.", 4),
-                (fcats["مقترحات المشاريع والاعتماد"], "ما الذي يحدث عند طلب المشرف تعديلات على البروبوزل؟", "يقوم الفريق بالاطلاع على ملاحظات المشرف وتعديل الوثيقة وإعادة رفعها كإصدار جديد (Version 2) دون حذف الإصدار السابق لحفظ سجل التطور.", 5),
+                (fcats["أفكار وخطط المشاريع والاعتماد"], "هل يمكن تقديم فكرة مشروع من خارج بنك المشاريع المقترحة؟", "نعم، تتيح المنظومة شاشة (اقتراح فكرة طالب)، وتتم مراجعتها من قبل القسم الأكاديمي، وفي حال قبولها تُعتمد كمشروع رسمي.", 4),
+                (fcats["أفكار وخطط المشاريع والاعتماد"], "ما الذي يحدث عند طلب المشرف تعديلات على خطة المشروع؟", "يقوم الفريق بالاطلاع على ملاحظات المشرف وتعديل الوثيقة وإعادة رفعها كإصدار جديد (Version 2) دون حذف الإصدار السابق لحفظ سجل التطور.", 5),
                 (fcats["الإشراف الأكاديمي والتقييم النهائي"], "كيف يتم توزيع درجات التقييم النهائي للمشروع؟", "تتوزع الدرجات وفق معايير التقييم المعتمدة رسمياً: 25% لأصالة الفكرة، 25% للمنهجية، 25% للجدوى التقنية، و25% لقابلية التطبيق والمناقشة.", 6),
             ]
             for cat, q_ar, a_ar, order in faqs_data:
@@ -976,7 +1034,7 @@ class Command(BaseCommand):
                 }
             )
             Announcement.objects.update_or_create(
-                title_ar="ورشة عمل تدريبية: صياغة البروبوزل الأكاديمي وأفضل الممارسات",
+                title_ar="ورشة عمل تدريبية: صياغة خطة المشروع الأكاديمية وأفضل الممارسات",
                 defaults={
                     "title_en": "Workshop: Academic Proposal Writing",
                     "body_ar": "تقيم الكلية ورشة عمل تفاعلية يوم الأربعاء القادم في مدرج الكلية الرئيسي بحضور منسقي الأقسام والمشرفين الأكاديميين.",
@@ -1007,15 +1065,17 @@ class Command(BaseCommand):
             settings_data = [
                 ("CURRENT_ACADEMIC_YEAR", {"year": "2026/2027", "semester": 1, "is_active": True}, "السنة الأكاديمية النشطة حالياً"),
                 ("CURRENT_ACADEMIC_YEAR_ID", 2026, "معرف السنة الأكاديمية الحالية"),
-                ("PROPOSAL_MAX_FILE_SIZE_MB", 10, "الحد الأقصى لحجم ملف البروبوزل PDF بالميجابايت (BR27)"),
+                ("PROPOSAL_MAX_FILE_SIZE_MB", 10, "الحد الأقصى لحجم ملف خطة المشروع PDF بالميجابايت (BR27)"),
                 ("WITHDRAWAL_WINDOW_DAYS", 14, "مهلة تقديم طلبات الانسحاب بالأيام التقويمية بعد اعتماد الفريق (BR21)"),
                 ("WITHDRAWAL_LOCK_PHASE_ORDER", 2, "رقم المرحلة في الخطة السنوية التي يقفل عندها الانسحاب (BR22)"),
-                ("PROPOSAL_SUBMISSION_OPEN", True, "حالة فتح/إغلاق استقبال مقترحات المشاريع"),
+                ("PROPOSAL_SUBMISSION_OPEN", True, "حالة فتح/إغلاق استقبال خطط المشاريع"),
                 ("MAX_TEAM_MEMBERS_LIMIT", 5, "الحد الأقصى المطلق لأعضاء الفريق وفق لائحة الكلية"),
                 ("MIN_TEAM_MEMBERS_LIMIT", 2, "الحد الأدنى لإنشاء الفريق"),
                 ("ALLOW_CROSS_SPECIALIZATION", True, "السماح بالفرق متعددة التخصصات"),
                 ("REQUIRE_SUPERVISOR_APPROVAL", True, "إلزامية اعتماد المشرف قبل اعتماد رئيس القسم"),
                 ("EVALUATION_PASSING_SCORE", 60.0, "الدرجة الدنيا للنجاح في تقييم المشروع"),
+                ("MAX_TEAMS_PER_SUPERVISOR", 5, "الحد الأقصى للفرق النشطة المسندة للمشرف الأكاديمي الواحد"),
+                ("REQUIRE_TEAM_INVITATION", False, "اشتراط دعوة ممثل الفريق للانضمام المباشر أثناء مرحلة التشكيل"),
             ]
             for k, val, dsc in settings_data:
                 SystemSetting.objects.update_or_create(
@@ -1061,7 +1121,7 @@ class Command(BaseCommand):
             # سجلات التدقيق والأمان (Audit Logs)
             audit_events = [
                 (users["chair"].id, "APPROVE_TEAM", "ProjectTeam", str(team1.id), {"status": "PENDING"}, {"status": "APPROVED"}, "اعتماد تشكيل الفريق 1"),
-                (users["chair"].id, "APPROVE_PROPOSAL", "StudentProposal", str(prop1.id), {"status": "PENDING_HEAD"}, {"status": "FINAL_APPROVED"}, "المصادقة النهائية على بروبوزل PulseChest AI"),
+                (users["chair"].id, "APPROVE_PROPOSAL", "StudentProposal", str(prop1.id), {"status": "PENDING_HEAD"}, {"status": "FINAL_APPROVED"}, "المصادقة النهائية على خطة مشروع PulseChest AI"),
                 (users["supervisor"].id, "REVIEW_PROPOSAL_V1", "ProposalVersion", str(pv1.id), {}, {"score": 68, "decision": "CHANGES_REQUESTED"}, "مراجعة الإصدار 1 وطلب تعديل"),
                 (users["supervisor"].id, "REVIEW_PROPOSAL_V2", "ProposalVersion", str(pv2.id), {}, {"score": 94, "decision": "APPROVED"}, "مراجعة الإصدار 2 والموافقة"),
                 (users["coordinator"].id, "PUBLISH_PROJECT", "SuggestedProject", str(projects["PRJ-2026-001"].id), {"is_published": False}, {"is_published": True}, "نشر المشروع في بنك المشاريع"),
@@ -1081,6 +1141,232 @@ class Command(BaseCommand):
                     }
                 )
             stats['AuditLog'] = AuditLog.objects.count()
+
+            # ─────────────────────────────────────────────────────────────
+            # 13. بيانات Wave 3 (P2): المناقشات، الدرجات، الاجتماعات، الدعوات، الإشعارات
+            # ─────────────────────────────────────────────────────────────
+            # 13.1 دعوة فريق (Team 3 قيد التشكيل يدعو student_yasser)
+            TeamInvitation.objects.update_or_create(
+                fk_team=team3,
+                fk_invited_student_id=users["student_yasser"].id,
+                status=InvitationStatusChoices.PENDING,
+                defaults={
+                    "fk_invited_by": users["student_hind"],
+                    "message": "ندعوك للانضمام إلى فريق مشروع المنصة السحابية للاستفادة من خبرتك في تطوير الواجهات.",
+                },
+            )
+            stats['TeamInvitation'] = TeamInvitation.objects.count()
+
+            # 13.2 لجنة وجلسة المناقشة للفريق 1 (مع احترام قاعدة منع تضارب المصالح: supervisor ليس رئيساً للجنة)
+            committee1, _ = DefenseCommittee.objects.update_or_create(
+                fk_team=team1,
+                is_deleted=False,
+                defaults={
+                    "fk_branch": college,
+                    "name": "لجنة مناقشة مشروع PulseChest AI",
+                    "notes": "لجنة مناقشة معتمدة للفصل الدراسي الأول.",
+                    "is_confirmed": True,
+                    "fk_created_by": users["chair"],
+                },
+            )
+            DefenseCommitteeMember.objects.update_or_create(
+                fk_committee=committee1,
+                fk_employee_id=users["chair"].id,
+                is_deleted=False,
+                defaults={"role": DefenseRoleChoices.CHAIR, "notes": "رئيس اللجنة"},
+            )
+            DefenseCommitteeMember.objects.update_or_create(
+                fk_committee=committee1,
+                fk_employee_id=users["supervisor_salem"].id,
+                is_deleted=False,
+                defaults={"role": DefenseRoleChoices.INTERNAL_EXAMINER, "notes": "ممتحن داخلي متخصص بالذكاء الاصطناعي"},
+            )
+            DefenseCommitteeMember.objects.update_or_create(
+                fk_committee=committee1,
+                external_name="أ.د. عبدالكريم المنصور",
+                is_deleted=False,
+                defaults={
+                    "fk_employee_id": None,
+                    "external_affiliation": "جامعة العلوم التطبيقية - كلية الهندسة",
+                    "role": DefenseRoleChoices.EXTERNAL_EXAMINER,
+                    "notes": "ممتحن خارجي",
+                },
+            )
+            DefenseSession.objects.update_or_create(
+                fk_committee=committee1,
+                fk_team=team1,
+                is_deleted=False,
+                defaults={
+                    "fk_branch": college,
+                    "scheduled_date": date.today() + timedelta(days=14),
+                    "start_time": time(10, 0),
+                    "end_time": time(11, 30),
+                    "location": "قاعة المناقشات الكبرى A-101",
+                    "online_link": "https://meet.gpms.edu/defense-team-1",
+                    "status": DefenseSessionStatusChoices.SCHEDULED,
+                    "minutes": "",
+                },
+            )
+            stats['DefenseCommittee'] = DefenseCommittee.objects.count()
+            stats['DefenseCommitteeMember'] = DefenseCommitteeMember.objects.count()
+            stats['DefenseSession'] = DefenseSession.objects.count()
+
+            # 13.3 مخطط الدرجات وسجل درجات الفريق والدرجات الفردية
+            scheme_default, _ = GradeScheme.objects.update_or_create(
+                name_ar="المخطط القياسي لتقييم مشاريع التخرج",
+                defaults={
+                    "name_en": "Standard Graduation Project Grading Scheme",
+                    "fk_branch": college,
+                    "fk_output_type": ots.get("AI"),
+                    "supervisor_weight": Decimal("30.00"),
+                    "midterm_weight": Decimal("20.00"),
+                    "defense_weight": Decimal("50.00"),
+                    "passing_score": Decimal("60.00"),
+                    "is_active": True,
+                },
+            )
+            team1_grade, _ = TeamGradeRecord.objects.update_or_create(
+                fk_team=team1,
+                is_deleted=False,
+                defaults={
+                    "fk_branch": college,
+                    "fk_scheme": scheme_default,
+                    "supervisor_score": Decimal("92.00"),
+                    "midterm_score": Decimal("88.00"),
+                    "defense_score": Decimal("94.00"),
+                    "weighted_total": Decimal("92.20"),
+                    "status": GradeRatificationStatusChoices.DRAFT,
+                    "notes": "تقييم مبدئي ممتاز بانتظار جلسة المناقشة النهائية والاعتماد.",
+                },
+            )
+            for member_obj, adj, note in [
+                (tm1_lead, Decimal("2.00"), "تميز في القيادة والعمارة التقنية"),
+                (tm1_m1, Decimal("0.00"), "أداء متوازن في تدريب النموذج"),
+                (tm1_m2, Decimal("-1.00"), "مشاركة جيدة في التوثيق والاختبار"),
+            ]:
+                sg, _ = StudentIndividualGrade.objects.update_or_create(
+                    fk_team_grade=team1_grade,
+                    fk_team_member=member_obj,
+                    is_deleted=False,
+                    defaults={
+                        "fk_student_id": member_obj.fk_student_id,
+                        "supervisor_score": Decimal("92.00"),
+                        "midterm_score": Decimal("88.00"),
+                        "defense_score": Decimal("94.00"),
+                        "individual_adjustment": adj,
+                        "notes": note,
+                    },
+                )
+                GradingService._recalculate_student_grade(sg, team1_grade)
+                sg.save()
+            stats['GradeScheme'] = GradeScheme.objects.count()
+            stats['TeamGradeRecord'] = TeamGradeRecord.objects.count()
+            stats['StudentIndividualGrade'] = StudentIndividualGrade.objects.count()
+
+            # 13.4 اجتماعات الإشراف الدوري وحضور الطلاب
+            mtg1, _ = SupervisionMeeting.objects.update_or_create(
+                fk_team=team1,
+                meeting_number=1,
+                is_deleted=False,
+                defaults={
+                    "fk_branch": college,
+                    "fk_supervisor_employee_id": users["supervisor"].id,
+                    "meeting_date": date.today() - timedelta(days=10),
+                    "topic": "مراجعة وثيقة المتطلبات SRS وبنية نموذج الذكاء الاصطناعي",
+                    "minutes": "تمت مراجعة معمارية النظام وخط أنابيب تجهيز صور الأشعة وتحديد مؤشرات الدقة المستهدفة.",
+                    "action_items": "تجهيز مجموعة البيانات المنقحة ورفع نسخة SRS المعتمدة خلال أسبوع.",
+                    "is_at_risk": False,
+                    "at_risk_reason": "",
+                    "fk_created_by": users["supervisor"],
+                },
+            )
+            for member_obj, att_status, att_note in [
+                (tm1_lead, AttendanceStatusChoices.PRESENT, "عرض معمارية النظام"),
+                (tm1_m1, AttendanceStatusChoices.PRESENT, "مناقشة نموذج التعلم العميق"),
+                (tm1_m2, AttendanceStatusChoices.EXCUSED, "إجازة مرضية بعذر مقبول"),
+            ]:
+                MeetingAttendance.objects.update_or_create(
+                    fk_meeting=mtg1,
+                    fk_team_member=member_obj,
+                    is_deleted=False,
+                    defaults={
+                        "fk_student_id": member_obj.fk_student_id,
+                        "status": att_status,
+                        "note": att_note,
+                    },
+                )
+            stats['SupervisionMeeting'] = SupervisionMeeting.objects.count()
+            stats['MeetingAttendance'] = MeetingAttendance.objects.count()
+
+            # 13.5 إشعارات داخلية فعلية
+            demo_notifs = [
+                (
+                    users["student_lead"],
+                    "تم تشكيل لجنة المناقشة وجدولة الجلسة",
+                    "Defense Committee & Session Scheduled",
+                    "تم اعتماد لجنة مناقشة مشروع PulseChest AI وجدولة الجلسة في قاعة A-101.",
+                    "Defense committee for PulseChest AI was confirmed and scheduled.",
+                    NotificationCategoryChoices.DEFENSE,
+                    NotificationSeverityChoices.SUCCESS,
+                    "gpms-defense",
+                    "DefenseCommittee",
+                    committee1.id,
+                ),
+                (
+                    users["student_yasser"],
+                    "دعوة انضمام جديدة إلى فريق مشروع",
+                    "New Team Invitation",
+                    "تلقيت دعوة من ممثلة الفريق #3 للانضمام إلى مشروع المنصة السحابية.",
+                    "You received an invitation to join Team #3.",
+                    NotificationCategoryChoices.TEAM,
+                    NotificationSeverityChoices.INFO,
+                    "gpms-teams",
+                    "TeamInvitation",
+                    team3.id,
+                ),
+                (
+                    users["supervisor"],
+                    "تذكير بمتابعة تحديثات التقدم والدرجات",
+                    "Progress & Grading Reminder",
+                    "يرجى مراجعة تحديثات تقدم الفريق #1 واستكمال درجات التقييم النصفي قبل موعد المناقشة.",
+                    "Please review Team #1 progress updates and midterm grades.",
+                    NotificationCategoryChoices.GRADING,
+                    NotificationSeverityChoices.INFO,
+                    "gpms-grading",
+                    "TeamGradeRecord",
+                    team1_grade.id,
+                ),
+                (
+                    users["chair"],
+                    "سجلات بانتظار المراجعة والاعتماد",
+                    "Pending Department Reviews",
+                    "توجد طلبات انضمام وانسحاب وفريق بانتظار الاعتماد في قسم علوم الحاسوب.",
+                    "There are pending team approvals and requests in Computer Science.",
+                    NotificationCategoryChoices.TEAM,
+                    NotificationSeverityChoices.WARNING,
+                    "gpms-teams",
+                    "ProjectTeam",
+                    team2.id,
+                ),
+            ]
+            for rcpt, t_ar, t_en, b_ar, b_en, cat, sev, route, etype, eid in demo_notifs:
+                GPMSNotification.objects.get_or_create(
+                    fk_recipient=rcpt,
+                    title_ar=t_ar,
+                    entity_type=etype,
+                    entity_id=eid,
+                    defaults={
+                        "title_en": t_en,
+                        "body_ar": b_ar,
+                        "body_en": b_en,
+                        "category": cat,
+                        "severity": sev,
+                        "action_route": route,
+                        "is_read": False,
+                    },
+                )
+            stats['GPMSNotification'] = GPMSNotification.objects.count()
+            self.stdout.write(self.style.SUCCESS("✓ بيانات Wave 3 (المناقشات، الدرجات، الاجتماعات، الدعوات، الإشعارات) مكتملة"))
 
         # ─────────────────────────────────────────────────────────────
         # التقرير الختامي

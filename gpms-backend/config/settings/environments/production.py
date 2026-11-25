@@ -58,11 +58,21 @@ if USE_PROXY_SSL:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 🌐 CORS — مقيّد في الإنتاج
+# 🌐 CORS — مقيّد في الإنتاج (بدون Regex محلي)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOWED_ORIGIN_REGEXES = []
+
+# تعطيل BrowsableAPIRenderer في الإنتاج والاقتصار على JSONRenderer فقط
+from ..rest_framework_settings import REST_FRAMEWORK as _BASE_REST_FRAMEWORK
+REST_FRAMEWORK = {
+    **_BASE_REST_FRAMEWORK,
+    'DEFAULT_RENDERER_CLASSES': [
+        'rest_framework.renderers.JSONRenderer',
+    ],
+}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

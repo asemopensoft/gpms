@@ -5,8 +5,13 @@
     <v-locale-provider :rtl="$i18n.locale === 'ar' ? true : false">
       <div id="appViews">
         <router-view />
-        <SystemAnnouncementDialog />
       </div>
+      <alert
+        v-if="state.alert"
+        v-model="state.alert"
+        :details="state.alert_details"
+        class="text-white"
+      />
       <v-theme-provider class="pa-5" theme="lightTheme" style="z-index: 10000">
         <div class="only-print">
           <table class="print-layout-table">
@@ -48,19 +53,12 @@
       </v-theme-provider>
     </v-locale-provider>
   </v-app>
-  <alert
-    v-if="state.alert"
-    v-model="state.alert"
-    :details="state.alert_details"
-    class="text-white"
-  />
 </template>
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
+import { computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useLocale } from "vuetify";
 import shared from "external-components";
-import { useNotificationStore } from "@/store/notificationStore";
 
 import { state } from "./store/state";
 
@@ -76,7 +74,7 @@ watch(
       document.documentElement.lang = lang;
       document.title =
         lang === "ar"
-          ? "نظام إدارة المشاريع البحثية والتخرج"
+          ? "نظام إدارة مشاريع التخرج (GPMS)"
           : "Graduation Projects Management System (GPMS)";
     }
     if (vuetifyLocale?.current) {

@@ -157,33 +157,36 @@ def seed_gpms_screens(apps, schema_editor):
         if parent_name_en is not None:
             continue  # سنعالجها في الدورة الثانية
 
-        screen, _ = Screen.objects.get_or_create(
-            view=view_class,
-            fk_default_system=system,
-            defaults={
-                'name_ar': name_ar,
-                'name_en': name_en,
-                'screen_type': 3,  # SIDEBAR_NO_LINK
-                'is_active': True,
-                'for_company': True,
-                'for_college': True,
-                'order_in_default_system': order,
-                'type_of_main_system': 'university',
-            }
-        ) if view_class else Screen.objects.get_or_create(
-            name_en=name_en,
-            fk_default_system=system,
-            defaults={
-                'name_ar': name_ar,
-                'screen_type': 3,  # SIDEBAR_NO_LINK
-                'is_active': True,
-                'for_company': True,
-                'for_college': True,
-                'order_in_default_system': order,
-                'type_of_main_system': 'university',
-                'view': None,
-            }
-        )[0], _
+        if view_class:
+            screen, _ = Screen.objects.get_or_create(
+                view=view_class,
+                defaults={
+                    'fk_default_system': system,
+                    'name_ar': name_ar,
+                    'name_en': name_en,
+                    'screen_type': 3,  # SIDEBAR_NO_LINK
+                    'is_active': True,
+                    'for_company': True,
+                    'for_college': True,
+                    'order_in_default_system': order,
+                    'type_of_main_system': 'university',
+                }
+            )
+        else:
+            screen, _ = Screen.objects.get_or_create(
+                name_en=name_en,
+                fk_default_system=system,
+                defaults={
+                    'name_ar': name_ar,
+                    'screen_type': 3,  # SIDEBAR_NO_LINK
+                    'is_active': True,
+                    'for_company': True,
+                    'for_college': True,
+                    'order_in_default_system': order,
+                    'type_of_main_system': 'university',
+                    'view': None,
+                }
+            )
 
         screen_map[name_en] = screen
 
@@ -196,13 +199,9 @@ def seed_gpms_screens(apps, schema_editor):
         if not parent:
             continue
 
-        lookup = {'fk_default_system': system, 'fk_parent_screen': parent}
-        if view_class:
-            lookup['view'] = view_class
-        else:
-            lookup['name_en'] = name_en
-
         defaults = {
+            'fk_default_system': system,
+            'fk_parent_screen': parent,
             'name_ar': name_ar,
             'name_en': name_en,
             'screen_type': 1,  # SIDEBAR_WITH_LINK
@@ -213,9 +212,18 @@ def seed_gpms_screens(apps, schema_editor):
             'type_of_main_system': 'university',
         }
         if view_class:
-            defaults['view'] = view_class
-
-        screen, _ = Screen.objects.get_or_create(**lookup, defaults=defaults)
+            # البحث بحقل view الفريد أولاً لتفادي UNIQUE constraint failed: screens_screen.view
+            screen, _ = Screen.objects.get_or_create(
+                view=view_class,
+                defaults=defaults,
+            )
+        else:
+            screen, _ = Screen.objects.get_or_create(
+                name_en=name_en,
+                fk_default_system=system,
+                fk_parent_screen=parent,
+                defaults=defaults,
+            )
         screen_map[name_en] = screen
 
         # ── 4. إنشاء ScreenPermission لكل عملية ────────────

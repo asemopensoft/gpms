@@ -55,6 +55,7 @@ def create_team(project=None, branch_id=1, year_id=1):
 
 
 class OutputTypeModelTest(TestCase):
+    databases = '__all__'
 
     def test_create_output_type(self):
         ot = create_output_type()
@@ -68,6 +69,7 @@ class OutputTypeModelTest(TestCase):
 
 
 class SuggestedProjectModelTest(TestCase):
+    databases = '__all__'
 
     def test_create_project(self):
         project = create_suggested_project()
@@ -86,6 +88,7 @@ class SuggestedProjectModelTest(TestCase):
 
 
 class ProjectTeamModelTest(TestCase):
+    databases = '__all__'
 
     def test_create_team(self):
         team = create_team()
@@ -123,6 +126,7 @@ class ProjectTeamModelTest(TestCase):
 
 
 class CriteriaSetModelTest(TestCase):
+    databases = '__all__'
 
     def test_weight_validation_on_publish(self):
         """يجب أن يرفض النشر إذا مجموع الأوزان ≠ 100"""

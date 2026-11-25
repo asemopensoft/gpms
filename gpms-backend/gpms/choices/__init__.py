@@ -19,4 +19,12 @@ from .choices import (
     RoadmapStepStatusChoices,
     ProgressUpdateStatusChoices,
     ContentTypeChoices,
+    DefenseRoleChoices,
+    DefenseSessionStatusChoices,
+    GradeRatificationStatusChoices,
+    AttendanceStatusChoices,
+    DeliverableTypeChoices,
+    InvitationStatusChoices,
+    NotificationCategoryChoices,
+    NotificationSeverityChoices,
 )

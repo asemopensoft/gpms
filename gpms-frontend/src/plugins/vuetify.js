@@ -33,9 +33,10 @@ const lightTheme = {
 
     secondary: "#334155",
 
-    success: "#16A34A",
-    info: "#0EA5E9",
-    warning: "#F59E0B",
+    // Radiant university palette aligned with UMS & Portal — luminous yet crisp & legible
+    success: "#059669",
+    info: "#0284C7",
+    warning: "#D97706",
     error: "#DC2626",
 
     background: "#F8FAFC",
@@ -116,7 +117,7 @@ const darkTheme = {
   dark: true,
 
   colors: {
-    primary: "#eee",
+    primary: "#8B5CF6",
     "primary-lighten-1": "#A78BFA",
 
     secondary: "#D1D5DB",
@@ -159,7 +160,7 @@ const natureTheme = {
   dark: true,
 
   colors: {
-    primary: "#34D399",
+    primary: "#10B981",
     "primary-lighten-1": "#6EE7B7",
 
     secondary: "#D1FAE5",
@@ -184,7 +185,7 @@ const natureTheme = {
     divider: "#2F5D50",
     hover: "#183028",
 
-    sidebar: "060F0D",
+    sidebar: "#060F0D",
     "sidebar-active": "#059669",
     "sidebar-text": "#D1FAE5",
 

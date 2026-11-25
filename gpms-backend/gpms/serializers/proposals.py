@@ -11,6 +11,36 @@ from gpms.models import (
 from gpms.services import UMSIntegrationBridge
 
 
+def _cached_student(serializer, student_id):
+    if not student_id:
+        return None
+    cache = serializer.context.setdefault('_students_dto_cache', {})
+    if student_id not in cache:
+        cache[student_id] = UMSIntegrationBridge.get_student_by_id(student_id)
+    return cache.get(student_id)
+
+
+def _cached_employee(serializer, employee_id):
+    if not employee_id:
+        return None
+    cache = serializer.context.setdefault('_employees_dto_cache', {})
+    if employee_id not in cache:
+        cache[employee_id] = UMSIntegrationBridge.get_employee_by_id(employee_id)
+    return cache.get(employee_id)
+
+
+def _cached_sections_map(serializer):
+    if '_sections_map_cache' not in serializer.context:
+        serializer.context['_sections_map_cache'] = UMSIntegrationBridge.get_sections_map()
+    return serializer.context['_sections_map_cache']
+
+
+def _cached_specs_map(serializer):
+    if '_specs_map_cache' not in serializer.context:
+        serializer.context['_specs_map_cache'] = UMSIntegrationBridge.get_specializations_map()
+    return serializer.context['_specs_map_cache']
+
+
 class StudentSuggestionSerializer(GPMSBaseSerializer):
     output_type_name = serializers.CharField(source='fk_output_type.name_ar', read_only=True, default='')
     output_type_name_en = serializers.CharField(source='fk_output_type.name_en', read_only=True, default='')
@@ -40,18 +70,17 @@ class StudentSuggestionSerializer(GPMSBaseSerializer):
         }
 
     def get_student_name(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(getattr(obj, 'fk_student_id', None))
+        dto = _cached_student(self, getattr(obj, 'fk_student_id', None))
         return dto.full_name_ar if dto else f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(getattr(obj, 'fk_student_id', None))
+        dto = _cached_student(self, getattr(obj, 'fk_student_id', None))
         return dto.academic_no if dto else str(getattr(obj, 'fk_student_id', ''))
 
     def get_specialization_name(self, obj):
         spec_id = getattr(obj, 'fk_specialization_id', None)
         if spec_id:
-            spec_map = UMSIntegrationBridge.get_specializations_map([spec_id])
-            return spec_map.get(spec_id, {}).get('name_ar', '')
+            return _cached_specs_map(self).get(spec_id, {}).get('name_ar', '')
         return ''
 
     def get_reviewer_name(self, obj):
@@ -79,7 +108,7 @@ class ProposalReviewSerializer(GPMSBaseSerializer):
         ]
 
     def get_reviewer_name(self, obj):
-        emp = UMSIntegrationBridge.get_employee_by_id(getattr(obj, 'fk_reviewer_employee_id', None))
+        emp = _cached_employee(self, getattr(obj, 'fk_reviewer_employee_id', None))
         return emp.full_name_ar if emp else f"المشرف الأكاديمي (#{obj.fk_reviewer_employee_id})"
 
 
@@ -122,7 +151,7 @@ class ProposalVersionSerializer(GPMSBaseSerializer):
         ]
 
     def get_submitted_by_name(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(getattr(obj, 'fk_submitted_by_id', None))
+        dto = _cached_student(self, getattr(obj, 'fk_submitted_by_id', None))
         return dto.full_name_ar if dto else f"ممثل الفريق (#{obj.fk_submitted_by_id})"
 
 
@@ -157,13 +186,12 @@ class StudentProposalSerializer(GPMSBaseSerializer):
     def get_supervisor_name(self, obj):
         sup_id = getattr(getattr(obj, 'fk_team', None), 'fk_supervisor_employee_id', None)
         if sup_id:
-            emp = UMSIntegrationBridge.get_employee_by_id(sup_id)
+            emp = _cached_employee(self, sup_id)
             return emp.full_name_ar if emp else f"د. المشرف (#{sup_id})"
         return "بانتظار التعيين"
 
     def get_section_name(self, obj):
         sec_id = getattr(getattr(obj, 'fk_team', None), 'fk_section_id', None)
         if sec_id:
-            sec_map = UMSIntegrationBridge.get_sections_map([sec_id])
-            return sec_map.get(sec_id, {}).get('name_ar', f'القسم #{sec_id}')
+            return _cached_sections_map(self).get(sec_id, {}).get('name_ar', f'القسم #{sec_id}')
         return 'بانتظار تحديد القسم'

@@ -11,7 +11,7 @@ from .projects import (
 )
 from .teams import (
     ProjectTeam, TeamMember, TeamDecisionLog,
-    TeamJoinRequest, TeamWithdrawalRequest
+    TeamJoinRequest, TeamWithdrawalRequest, TeamInvitation,
 )
 from .proposals import (
     StudentSuggestion, StudentProposal,
@@ -28,3 +28,8 @@ from .content import (
     EcosystemNode, SystemSetting, ContactInquiry, AuditLog
 )
 from .roles import UserRoleAssignment
+from .defense import DefenseCommittee, DefenseCommitteeMember, DefenseSession
+from .grading import GradeScheme, TeamGradeRecord, StudentIndividualGrade
+from .supervision import SupervisionMeeting, MeetingAttendance
+from .notifications import GPMSNotification
+

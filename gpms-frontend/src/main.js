@@ -37,15 +37,22 @@ import { state } from "./store/state";
 //global variable
 export const base_url = settings.url;
 export const sidebar_url = settings.url_sidbar;
-export const base_url_urlImage = settings?.urlImage ||'';
+export const base_url_urlImage = settings?.url_img || "";
 
 let app;
 async function bootstarApp() {
   try {
     app = createApp(App);
 
-    app.config.warnHandler = (msg, instance, track) => {
-      return false;
+    app.config.warnHandler = (msg, _instance, trace) => {
+      if (!import.meta.env.DEV) return;
+      if (
+        typeof msg === "string" &&
+        msg.includes("Extraneous non-props attributes")
+      ) {
+        return;
+      }
+      console.warn(`[Vue warn]: ${msg}`, trace || "");
     };
      // =========================
     // Pinia

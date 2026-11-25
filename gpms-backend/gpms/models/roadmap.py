@@ -9,7 +9,7 @@ from django.db.models import Q, UniqueConstraint
 from OpenSoftCoreV41.utils.abstract_models.soft_delete_model import SoftDeleteModel
 from OpenSoftCoreV41.utils.abstract_models.ex_id_model import ExIdModel
 from .classifications import OutputType, ProjectTrack
-from gpms.choices.choices import ProgressUpdateStatusChoices
+from gpms.choices.choices import ProgressUpdateStatusChoices, DeliverableTypeChoices
 
 
 class RoadmapTemplate(SoftDeleteModel, ExIdModel):
@@ -142,6 +142,16 @@ class TeamProgressUpdate(SoftDeleteModel, ExIdModel):
         verbose_name=_("نسبة الإنجاز (%)")
     )
     description = models.TextField(verbose_name=_("وصف ما تم إنجازه"))
+    deliverable_type = models.PositiveSmallIntegerField(
+        choices=DeliverableTypeChoices.choices,
+        default=DeliverableTypeChoices.GENERAL,
+        verbose_name=_("نوع المخرج"),
+    )
+    repository_url = models.URLField(
+        max_length=500,
+        null=True, blank=True,
+        verbose_name=_("رابط المستودع / الكود"),
+    )
     deliverables = models.JSONField(default=list, blank=True, verbose_name=_("المخرجات المنجزة"))
     attachment = models.FileField(
         upload_to='gpms/progress_updates/',

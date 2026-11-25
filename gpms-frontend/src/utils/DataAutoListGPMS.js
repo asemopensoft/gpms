@@ -1,94 +1,59 @@
-// GPMS-specific auto list data for InitializationView & Dynamic Forms
+// GPMS-specific auto list data for OpenSoft Core AutoList & InitializationView
 // يربط الحقول المرجعية (fk_*) وحقول الحالات بقوائمها الديناميكية من الـ Backend
 
-export default function DataAutoListGPMS(param) {
+import shared from "external-components";
+import i18n from "@/plugins/i18n";
+
+function localizedField(arKey, enKey) {
+  return i18n.global.locale.value === "en" ? enKey : arKey;
+}
+
+function gpmsLookup(path, titleField, icon = "mdi-format-list-bulleted") {
   return {
-    fk_output_type: {
-      url: "gpms/output-type/",
-      id: "id",
-      name: "name_ar",
-    },
-    fk_track: {
-      url: "gpms/project-track/",
-      id: "id",
-      name: "name_ar",
-    },
-    fk_difficulty: {
-      url: "gpms/difficulty-level/",
-      id: "id",
-      name: "name_ar",
-    },
-    fk_sector: {
-      url: "gpms/target-sector/",
-      id: "id",
-      name: "name_ar",
-    },
-    fk_project: {
-      url: "gpms/suggested-project/",
-      id: "id",
-      name: "title",
-    },
-    fk_suggested_project: {
-      url: "gpms/suggested-project/",
-      id: "id",
-      name: "title",
-    },
-    fk_team: {
-      url: "gpms/team/",
-      id: "id",
-      name: "project_title",
-    },
-    fk_member: {
-      url: "gpms/team-member/",
-      id: "id",
-      name: "student_name",
-    },
-    fk_proposal: {
-      url: "gpms/proposal/",
-      id: "id",
-      name: "title",
-    },
-    fk_set: {
-      url: "gpms/criteria-set/",
-      id: "id",
-      name: "name_ar",
-    },
-    fk_criteria_set: {
-      url: "gpms/criteria-set/",
-      id: "id",
-      name: "name_ar",
-    },
-    fk_template: {
-      url: "gpms/roadmap-template/",
-      id: "id",
-      name: "title_ar",
-    },
-    fk_yearly_roadmap: {
-      url: "gpms/yearly-roadmap/",
-      id: "id",
-      name: "template_name",
-    },
-    fk_yearly_roadmap_phase: {
-      url: "gpms/yearly-roadmap-phase/",
-      id: "id",
-      name: "title_ar",
-    },
-    fk_category: {
-      url: "gpms/faq-category/",
-      id: "id",
-      name: "name_ar",
-    },
+    icon,
+    value: "id",
+    title: titleField,
+    method: () =>
+      shared.getData({ path }).then((res) => {
+        if (Array.isArray(res)) return res;
+        if (Array.isArray(res?.results)) return res.results;
+        return [];
+      }),
+  };
+}
+
+export default function DataAutoListGPMS() {
+  const nameField = localizedField("name_ar", "name_en");
+  const titleField = localizedField("title_ar", "title_en");
+
+  return {
+    fk_output_type: gpmsLookup("gpms/output-type/", nameField, "mdi-shape-outline"),
+    fk_track: gpmsLookup("gpms/project-track/", nameField, "mdi-routes"),
+    fk_difficulty: gpmsLookup("gpms/difficulty-level/", nameField, "mdi-gauge"),
+    fk_sector: gpmsLookup("gpms/target-sector/", nameField, "mdi-domain"),
+    fk_project: gpmsLookup("gpms/suggested-project/", "title", "mdi-lightbulb-outline"),
+    fk_suggested_project: gpmsLookup("gpms/suggested-project/", "title", "mdi-lightbulb-outline"),
+    fk_team: gpmsLookup("gpms/team/", "project_title", "mdi-account-group-outline"),
+    fk_member: gpmsLookup("gpms/team-member/", "student_name", "mdi-account-outline"),
+    fk_proposal: gpmsLookup("gpms/proposal/", "title", "mdi-file-document-outline"),
+    fk_set: gpmsLookup("gpms/criteria-set/", nameField, "mdi-format-list-checks"),
+    fk_criteria_set: gpmsLookup("gpms/criteria-set/", nameField, "mdi-format-list-checks"),
+    fk_template: gpmsLookup("gpms/roadmap-template/", titleField, "mdi-timeline-text-outline"),
+    fk_yearly_roadmap: gpmsLookup("gpms/yearly-roadmap/", "template_name", "mdi-calendar-range"),
+    fk_yearly_roadmap_phase: gpmsLookup("gpms/yearly-roadmap-phase/", titleField, "mdi-flag-outline"),
+    fk_category: gpmsLookup("gpms/faq-category/", nameField, "mdi-folder-outline"),
     publication_status: {
-      id: "id",
-      name: "name",
-      list: [
-        { id: 1, name: "مسودة" },
-        { id: 2, name: "بانتظار المراجعة المركزية" },
-        { id: 3, name: "معتمد للنشر" },
-        { id: 4, name: "منشور" },
-        { id: 5, name: "مرفوض" },
-        { id: 6, name: "مؤرشف" },
-        { id: 7, name: "مطلوب تعديلات" },
+      icon: "mdi-check-decagram-outline",
+      value: "id",
+      title: "name",
+      method: async () => [
+        { id: 1, name: i18n.global.t("gpms.status.publication.1") },
+        { id: 2, name: i18n.global.t("gpms.status.publication.2") },
+        { id: 3, name: i18n.global.t("gpms.status.publication.3") },
+        { id: 4, name: i18n.global.t("gpms.status.publication.4") },
+        { id: 5, name: i18n.global.t("gpms.status.publication.5") },
+        { id: 6, name: i18n.global.t("gpms.status.publication.6") },
+        { id: 7, name: i18n.global.t("gpms.status.publication.7") },
       ],
     },
   };

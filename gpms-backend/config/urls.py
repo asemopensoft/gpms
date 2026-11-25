@@ -20,7 +20,32 @@ class SafeSystemNotificationsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        return Response({'success': True, 'data': []})
+        from gpms.models import GPMSNotification
+        qs = GPMSNotification.objects.filter(
+            fk_recipient=request.user,
+            is_read=False,
+            is_deleted=False,
+        ).order_by('-created_at', '-id')[:30]
+        items = [
+            {
+                'id': n.id,
+                'title': n.title_ar or n.title_en,
+                'title_ar': n.title_ar,
+                'title_en': n.title_en,
+                'message': n.body_ar or n.body_en,
+                'body_ar': n.body_ar,
+                'body_en': n.body_en,
+                'created_at': n.created_at.isoformat() if n.created_at else None,
+                'is_read': n.is_read,
+                'action_route': n.action_route,
+                'category': n.category,
+                'severity': n.severity,
+                'entity_type': n.entity_type,
+                'entity_id': n.entity_id,
+            }
+            for n in qs
+        ]
+        return Response({'success': True, 'data': items, 'unread_count': len(items)})
 
 urlpatterns = [
     path('admin/', admin.site.urls),

@@ -62,8 +62,10 @@ class TeamProgressUpdateSerializer(GPMSBaseSerializer):
     phase_label = serializers.CharField(source='fk_yearly_roadmap_phase.phase_label', read_only=True, default='')
     project_title = serializers.CharField(source='fk_team.fk_project.title', read_only=True, default='')
     status_label = serializers.CharField(source='get_status_display', read_only=True)
+    deliverable_type_label = serializers.CharField(source='get_deliverable_type_display', read_only=True)
     submitted_by_name = serializers.SerializerMethodField(read_only=True)
     reviewed_by_name = serializers.SerializerMethodField(read_only=True)
+    is_late = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = TeamProgressUpdate
@@ -77,6 +79,15 @@ class TeamProgressUpdateSerializer(GPMSBaseSerializer):
         extra_kwargs = {
             'fk_submitted_by_student_id': {'required': False},
         }
+
+    def get_is_late(self, obj):
+        phase = getattr(obj, 'fk_yearly_roadmap_phase', None)
+        end_date = getattr(phase, 'end_date', None) if phase else None
+        created_at = getattr(obj, 'created_at', None)
+        if not end_date or not created_at:
+            return False
+        submitted_date = created_at.date() if hasattr(created_at, 'date') else created_at
+        return submitted_date > end_date
 
     def get_submitted_by_name(self, obj):
         dto = UMSIntegrationBridge.get_student_by_id(getattr(obj, 'fk_submitted_by_student_id', None))

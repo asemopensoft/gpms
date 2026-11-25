@@ -9,7 +9,7 @@
         :aria-current="step.state === 'current' ? 'step' : undefined"
       >
         <span class="gpms-workflow__dot" aria-hidden="true">
-          <v-icon v-if="step.state === 'done'" icon="mdi-check" size="14" />
+          <v-icon v-if="step.state === 'done'" icon="mdi-check" size="13" />
           <span v-else>{{ idx + 1 }}</span>
         </span>
         <span class="gpms-workflow__label">
@@ -18,6 +18,7 @@
             ({{ step.state === "done" ? $t("gpms.common.stepDone") : step.state === "current" ? $t("gpms.common.stepCurrent") : $t("gpms.common.stepNotStarted") }})
           </span>
         </span>
+        <span v-if="idx < steps.length - 1" class="gpms-workflow__sep" aria-hidden="true"></span>
       </li>
     </ol>
 
@@ -62,44 +63,75 @@ const steps = computed(() => {
 </script>
 
 <style scoped>
+.gpms-workflow {
+  padding: 10px 14px;
+  border-radius: var(--radius-lg, 8px);
+  background: rgba(var(--v-theme-on-surface), 0.025);
+  border: 1px solid rgba(var(--v-border-color), 0.08);
+}
+
 .gpms-workflow__steps {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm, 8px) var(--space-md, 16px);
+  align-items: center;
+  gap: 8px 10px;
 }
+
 .gpms-workflow__step {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm, 8px);
-  color: rgba(var(--v-theme-on-surface), 0.6);
+  gap: 8px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: var(--font-size-xs, 0.75rem);
 }
+
 .gpms-workflow__dot {
   display: inline-grid;
   place-items: center;
-  inline-size: 24px;
-  block-size: 24px;
+  inline-size: 22px;
+  block-size: 22px;
+  flex-shrink: 0;
   border-radius: var(--radius-full, 9999px);
-  border: 2px solid rgba(var(--v-theme-on-surface), 0.3);
-  font-size: 12px;
+  border: 1.5px solid rgba(var(--v-theme-on-surface), 0.28);
+  font-size: 11px;
   font-weight: 700;
 }
-.is-done .gpms-workflow__dot {
-  background: rgb(var(--v-theme-success));
-  border-color: rgb(var(--v-theme-success));
-  color: rgb(var(--v-theme-on-success));
+
+.gpms-workflow__sep {
+  inline-size: 16px;
+  block-size: 1.5px;
+  background: rgba(var(--v-theme-on-surface), 0.16);
+  flex-shrink: 0;
 }
+
+.is-done {
+  color: rgba(var(--v-theme-on-surface), 0.78);
+}
+
+.is-done .gpms-workflow__dot {
+  background: rgba(var(--v-theme-success), 0.12);
+  border-color: rgba(var(--v-theme-success), 0.55);
+  color: rgb(var(--v-theme-success));
+}
+
+.is-done .gpms-workflow__sep {
+  background: rgba(var(--v-theme-success), 0.35);
+}
+
 .is-current {
   color: rgb(var(--v-theme-primary));
   font-weight: 700;
 }
+
 .is-current .gpms-workflow__dot {
   background: rgb(var(--v-theme-primary));
   border-color: rgb(var(--v-theme-primary));
   color: rgb(var(--v-theme-on-primary));
 }
+
 .gpms-workflow__sr {
   position: absolute;
   inline-size: 1px;
@@ -108,12 +140,20 @@ const steps = computed(() => {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
 .gpms-workflow__off {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-sm, 8px);
   margin-block-start: var(--space-sm, 8px);
+  padding-block-start: var(--space-sm, 8px);
+  border-top: 1px solid rgba(var(--v-border-color), 0.08);
+}
+
+@media (max-width: 600px) {
+  .gpms-workflow__sep {
+    display: none;
+  }
 }
 </style>
-

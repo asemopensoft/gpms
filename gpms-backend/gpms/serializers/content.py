@@ -83,6 +83,21 @@ class ContactInquirySerializer(GPMSBaseSerializer):
         model = ContactInquiry
         fields = '__all__'
         read_only_fields = ['status', 'reply', 'replied_by_user_id', 'fk_replied_by', 'replied_at']
+        extra_kwargs = {
+            'name': {'required': False},
+            'email': {'required': False},
+        }
+
+    def validate(self, data):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        is_auth = bool(user and getattr(user, 'is_authenticated', False))
+        if not is_auth:
+            if not (data.get('name') or '').strip():
+                raise serializers.ValidationError({'name': 'الاسم مطلوب لإرسال الاستفسار.'})
+            if not (data.get('email') or '').strip():
+                raise serializers.ValidationError({'email': 'البريد الإلكتروني مطلوب لإرسال الاستفسار.'})
+        return data
 
     def get_replied_by_name(self, obj):
         if obj.fk_replied_by:

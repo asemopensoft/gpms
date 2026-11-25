@@ -8,6 +8,7 @@ from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationExcept
 from gpms.models import SuggestedProject, ProjectTeam, TeamMember, ProjectTrackSpecialization
 from gpms.choices import PublicationStatusChoices, MemberStatusChoices
 from .ums_bridge import UMSIntegrationBridge, StudentProfileDTO
+from .settings_service import SettingsService
 
 
 class EligibilityService:
@@ -75,32 +76,32 @@ class EligibilityService:
         if project.publication_status != PublicationStatusChoices.PUBLISHED or not project.is_published:
             raise ValidationException('هذا المشروع غير منشور حالياً لتشكيل الفرق.')
 
-        # 1. فحص الجامعة/الفرع (BR06)
+        # 1. فحص الجامعة/الفرع (BR06 — Fail-Closed إذا فُعّل التقييد بدون صفوف)
         if not project.is_all_universities:
             allowed_branches = set(
                 project.universities.filter(is_deleted=False).values_list('fk_branch_id', flat=True)
             )
-            if allowed_branches and student.branch_id not in allowed_branches:
+            if not allowed_branches or student.branch_id not in allowed_branches:
                 raise ValidationException(
                     'هذا المشروع غير متاح لجامعة/كلية الطالب الحالية.'
                 )
 
-        # 2. فحص التخصص الأكاديمي (BR07)
+        # 2. فحص التخصص الأكاديمي (BR07 — Fail-Closed إذا فُعّل التقييد بدون صفوف)
         if not project.is_all_specializations:
             allowed_specs = set(
                 project.specializations.filter(is_deleted=False).values_list('fk_specialization_id', flat=True)
             )
-            if allowed_specs and student.specialization_id not in allowed_specs:
+            if not allowed_specs or student.specialization_id not in allowed_specs:
                 raise ValidationException(
                     f'تخصص الطالب ({student.specialization_name}) غير مدرج ضمن التخصصات المسموحة لهذا المشروع.'
                 )
 
-        # 3. فحص المستوى الدراسي (BR08)
+        # 3. فحص المستوى الدراسي (BR08 — Fail-Closed إذا فُعّل التقييد بدون صفوف)
         if not project.is_all_levels:
             allowed_levels = set(
                 project.levels.filter(is_deleted=False).values_list('level_number', flat=True)
             )
-            if allowed_levels and student.level_number not in allowed_levels:
+            if not allowed_levels or student.level_number not in allowed_levels:
                 raise ValidationException(
                     f'المستوى الدراسي للطالب (المستوى {student.level_number}) غير مدرج ضمن المستويات المسموحة لهذا المشروع.'
                 )
@@ -162,6 +163,26 @@ class EligibilityService:
             raise ValidationException(
                 'لا يمكن الانضمام للفريق: جميع أعضاء الفريق يجب أن ينتموا إلى نفس الجامعة/الفرع الأكاديمي.'
             )
+
+        # 1b. QA-014: التحقق من سياسة السماح بتعدد التخصصات داخل الفريق (ALLOW_CROSS_SPECIALIZATION)
+        if not SettingsService.allow_cross_specialization(branch_id=team.fk_branch_id):
+            active_ids = list(
+                team.members.filter(
+                    status=MemberStatusChoices.ACTIVE,
+                    is_deleted=False,
+                ).values_list('fk_student_id', flat=True)
+            )
+            if active_ids:
+                existing_map = UMSIntegrationBridge.get_students_map(active_ids)
+                existing_specs = {
+                    dto.specialization_id
+                    for dto in existing_map.values()
+                    if dto and dto.specialization_id
+                }
+                if existing_specs and student.specialization_id not in existing_specs:
+                    raise ValidationException(
+                        'لا يُسمح حالياً بتكوين فرق تضم تخصصات مختلفة وفق إعدادات المنظومة (ALLOW_CROSS_SPECIALIZATION).'
+                    )
 
         # 2. التحقق من أهلية المشروع (يشمل P3: فحص مسار المشروع داخل check_project_eligibility)
         cls.check_project_eligibility(student, team.fk_project)

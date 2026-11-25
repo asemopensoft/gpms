@@ -22,7 +22,8 @@ const mapToIdName = (data) => {
     id: item.fk_organization || item.id || item.company_id || item.org_id || item.organization_id,
     user_org_id: item.id,
     name: item.fk_organization_name_ar || item.fk_organization__name || item.organization_name_ar || item.organization_name || item.name || item.name_ar || item.name_en || item.company_name || item.title || "",
-    name_en: item.fk_organization__name_en || item.organization_name_en || item.name_en || "",
+    name_ar: item.fk_organization_name_ar || item.fk_organization__name_ar || item.organization_name_ar || item.name_ar || item.name || "",
+    name_en: item.fk_organization__name_en || item.fk_organization_name_en || item.organization_name_en || item.name_en || "",
     logo: item.fk_organization__logo || item.organization_logo || item.logo || "",
     system_type: item.fk_organization__type_of_main_system || item.system_type || "",
     system_type_display: item.fk_organization__type_of_main_system__display || item.fk_organization__type_of_main_system || item.system_type_display || item.system_type || "",
@@ -64,7 +65,6 @@ async function fetchUserOrganizations(axiosOrApi) {
   const res = await axiosOrApi.get("api/v1/portal/organizations/my-organizations/", {
     skipInterceptor: true,
   });
-  console.log(res, 'efasdfsdf sdf sdfsfd');
   const data = res?.data?.data || res?.data?.results || res?.data;
   
   if (data?.user_type) {
@@ -98,8 +98,6 @@ async function load(axios) {
   states.loading = true;
 
   try {
-    const userType = state.profile?.fk_user_type || state.fk_user_type;
-
     if (!state.is_super_user) {
       states.institutions = await fetchUserOrganizations(axios);
       if (states.userTypeString === 'guardian' && states.children.length > 0) {

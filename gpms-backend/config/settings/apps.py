@@ -6,6 +6,7 @@
 # 📦 التطبيقات الأساسية - Django Core Apps
 # ═══════════════════════════════════════════════════════════════════════════════
 DJANGO_APPS = [
+    'OpenSoftCoreV41.usermanager',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -37,7 +38,6 @@ CORE_APPS = [
     'OpenSoftCoreV41.user_management',
     'OpenSoftCoreV41.hijri_dates',
     'OpenSoftCoreV41.common',
-    'OpenSoftCoreV41.usermanager',
     'OpenSoftCoreV41.gate_sync',
     'OpenSoftCoreV41.platform_sync',
     'OpenSoftCoreV41.advanced_chat',

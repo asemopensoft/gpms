@@ -2,7 +2,7 @@ import moment from "moment";
 import cloneDeep from "lodash/cloneDeep";
 import dataList from "@/utils/DataAutoList";
 import { useDisplay } from "vuetify";
-import { isRef, unref } from "vue";
+import { isRef } from "vue";
 
 //variables
 import { globals } from "@/utils/variable";
@@ -86,6 +86,7 @@ export function makeGlobals(app) {
         key: item.name,
       };
     });
+    return formatted;
   };
 
   // دالة لفورمات حقول جدول custom date table with save MrAlt
@@ -97,6 +98,7 @@ export function makeGlobals(app) {
         field: { ...item },
       };
     });
+    return formatted;
   };
 
   // دالة بناء بناء شكل الشجرة MrAlt
@@ -114,7 +116,7 @@ export function makeGlobals(app) {
   // دالة ترتيب بيانات الشجرة MrAlt
   app.config.globalProperties.$sortTreeData = function (tree_data) {
     var sortedParents = [];
-    if (typeof tree_data == "Array") {
+    if (Array.isArray(tree_data)) {
       sortedParents = [...tree_data];
     } else {
       sortedParents = [];

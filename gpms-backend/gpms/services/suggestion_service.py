@@ -7,6 +7,7 @@ import uuid
 from typing import Dict, Any, Optional
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
 from gpms.models import (
@@ -110,10 +111,20 @@ class SuggestionService:
                 ],
                 'مراجعة مقترحات أفكار الطلاب محصورة برئيس القسم أو الإدارة المركزية.',
             )
-            if student_dto and GPMSRoleChoices.R05_DEPT_HEAD in GPMSAccessControl.get_user_roles(actor_user):
+            allowed_branches = GPMSAccessControl.get_user_branch_ids(actor_user)
+            if not allowed_branches:
+                raise PermissionDenied('حساب المراجع غير مرتبط بنطاق جامعة/كلية صالح.')
+            if student_dto and student_dto.branch_id and student_dto.branch_id not in allowed_branches:
+                raise PermissionDenied('لا يمكنك مراجعة فكرة طالب خارج نطاق جامعتك/كليتك.')
+            if student_dto and GPMSRoleChoices.R05_DEPT_HEAD in GPMSAccessControl.get_user_roles(actor_user) and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in GPMSAccessControl.get_user_roles(actor_user):
                 GPMSAccessControl.require_department_head_for_section(
                     actor_user, student_dto.section_id, branch_id=student_dto.branch_id
                 )
+
+        if suggestion.status == SuggestionStatusChoices.CONVERTED or suggestion.fk_approved_project_id:
+            raise ValidationException(
+                f'تم تحويل هذه الفكرة مسبقاً إلى مسودة مشروع (#{suggestion.fk_approved_project_id}) ولا يمكن تغيير حالتها أو رفضها (BR39).'
+            )
 
         decision_status = int(decision_status)
         valid_statuses = {
@@ -133,10 +144,6 @@ class SuggestionService:
         old_status = suggestion.status
 
         if decision_status in (SuggestionStatusChoices.APPROVED, SuggestionStatusChoices.CONVERTED):
-            if suggestion.fk_approved_project_id:
-                raise ValidationException(
-                    f'تم تحويل هذه الفكرة مسبقاً إلى مسودة مشروع (#{suggestion.fk_approved_project_id}) ولا يمكن تحويلها مرتين (BR39).'
-                )
 
             defaults = project_defaults or {}
             output_type = (
@@ -243,6 +250,60 @@ class SuggestionService:
             },
             reason=admin_feedback,
             branch_id=student_dto.branch_id if student_dto else None,
+            request=request,
+        )
+        return suggestion
+
+    @classmethod
+    @transaction.atomic
+    def resubmit_suggestion(
+        cls,
+        *,
+        suggestion: StudentSuggestion,
+        actor_user,
+        validated_data: Dict[str, Any],
+        request=None,
+    ) -> StudentSuggestion:
+        """
+        إعادة تعديل وإرسال فكرة طالب بعد طلب التعديلات (CHANGES_REQUESTED -> PENDING).
+        """
+        suggestion = StudentSuggestion.objects.select_for_update().get(pk=suggestion.pk)
+
+        if not GPMSAccessControl.is_central_actor(actor_user):
+            student_dto = EligibilityService.require_eligible_student(actor_user)
+            if student_dto.student_id != suggestion.fk_student_id:
+                raise PermissionDenied('لا يمكنك تعديل أو إعادة إرسال فكرة طالب آخر.')
+            branch_id = student_dto.branch_id
+        else:
+            dto = UMSIntegrationBridge.get_student_by_id(suggestion.fk_student_id)
+            branch_id = dto.branch_id if dto else None
+
+        if suggestion.status != SuggestionStatusChoices.CHANGES_REQUESTED:
+            raise ValidationException(
+                'إعادة إرسال فكرة الطالب متاحة فقط عندما تكون بحالة مطلوب تعديلات (CHANGES_REQUESTED).'
+            )
+
+        editable_fields = (
+            'title', 'description', 'objectives', 'problem',
+            'proposed_solution', 'suggested_tech', 'fk_output_type', 'fk_track',
+        )
+        for field in editable_fields:
+            if field in validated_data:
+                setattr(suggestion, field, validated_data[field])
+
+        old_status = suggestion.status
+        suggestion.status = SuggestionStatusChoices.PENDING
+        suggestion.save()
+
+        AuditService.log(
+            actor_user=actor_user,
+            action='RESUBMIT_STUDENT_SUGGESTION',
+            entity_type='StudentSuggestion',
+            entity_id=suggestion.id,
+            old_values={'status': old_status},
+            new_values={'status': suggestion.status, 'title': suggestion.title},
+            reason='إعادة إرسال فكرة الطالب بعد إجراء التعديلات المطلوبة',
+            branch_id=branch_id,
             request=request,
         )
         return suggestion

@@ -1,13 +1,16 @@
 """
 gpms/apis/classifications.py
-APIs ظ„ظ„طھطµظ†ظٹظپط§طھ ط§ظ„ط¯ظٹظ†ط§ظ…ظٹظƒظٹط© (ظ…ط­ظ…ظٹط© ط¨طµظ„ط§ط­ظٹط§طھ ط§ظ„ط¥ط¯ط§ط±ط© ط§ظ„ظ…ط±ظƒط²ظٹط© ظˆظ…ط¯ط®ظ„ظٹ ط§ظ„ط¨ظٹط§ظ†ط§طھ)
-P3: ط¥ط¶ط§ظپط© ProjectTrackSpecializationMVS ظ„ط±ط¨ط· ظ…ط³ط§ط±ط§طھ ط§ظ„ظ…ط´ط§ط±ظٹط¹ ط¨طھط®طµطµط§طھ UMS
+APIs للتصنيفات الديناميكية (محمية بصلاحيات الإدارة المركزية ومدخلي البيانات)
+P3: إضافة ProjectTrackSpecializationMVS لربط مسارات المشاريع بتخصصات UMS
 """
 from rest_framework.decorators import action
+from OpenSoftCoreV41.utils.helpers.exceptions import handle_exceptions
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
 from .base import GPMSScopedMVS
+from gpms.choices import GPMSRoleChoices
+from gpms.permissions import GPMSAccessControl
 from gpms.serializers import (
     OutputTypeSerializer,
     ProjectTrackSerializer,
@@ -21,28 +24,68 @@ from gpms.models import (
     ProjectTrackSpecialization,
 )
 
-class OutputTypeMVS(GPMSScopedMVS):
+
+CLASSIFICATION_EDITOR_ROLES = [
+    GPMSRoleChoices.R01_ADMIN,
+    GPMSRoleChoices.R02_MINISTRY,
+    GPMSRoleChoices.R03_DATA_ENTRY,
+    GPMSRoleChoices.R04_UNIVERSITY_ADMIN,
+]
+
+
+class _ClassificationBaseMVS(GPMSScopedMVS):
+    """حماية عمليات الكتابة والحذف للتصنيفات المرجعية (BR33/BR34)."""
+
+    def _require_classification_editor(self, request):
+        GPMSAccessControl.require_roles(
+            request.user,
+            CLASSIFICATION_EDITOR_ROLES,
+            'إدارة التصنيفات والمرجعيات محصورة بالإدارة المركزية ومدخلي البيانات وإدارة الجامعة فقط.',
+        )
+
+    @handle_exceptions
+    def create(self, request, *args, **kwargs):
+        self._require_classification_editor(request)
+        return super().create(request, *args, **kwargs)
+
+    @handle_exceptions
+    def update(self, request, *args, **kwargs):
+        self._require_classification_editor(request)
+        return super().update(request, *args, **kwargs)
+
+    @handle_exceptions
+    def partial_update(self, request, *args, **kwargs):
+        self._require_classification_editor(request)
+        return super().partial_update(request, *args, **kwargs)
+
+    def validate_destroy(self, instance):
+        self._require_classification_editor(self.request)
+
+
+class OutputTypeMVS(_ClassificationBaseMVS):
     queryset = OutputType.objects.filter(is_deleted=False).order_by('order', 'id')
     serializer_class = OutputTypeSerializer
 
-class ProjectTrackMVS(GPMSScopedMVS):
+class ProjectTrackMVS(_ClassificationBaseMVS):
     queryset = ProjectTrack.objects.filter(is_deleted=False).order_by('id')
     serializer_class = ProjectTrackSerializer
 
     @action(detail=True, methods=['get'], url_path='specializations')
     def specializations(self, request, pk=None):
-        """P3: ظ‚ط§ط¦ظ…ط© طھط®طµطµط§طھ UMS ط§ظ„ظ…ط±طھط¨ط·ط© ط¨ظ…ط³ط§ط± ظ…ط´ط±ظˆط¹ ظ…ط¹ظٹظ†"""
+        """P3: قائمة تخصصات UMS المرتبطة بمسار مشروع معين"""
         track = self.get_object()
         specs = ProjectTrackSpecialization.objects.filter(
-            fk_track=track, is_deleted=False
+            fk_track=track
         ).order_by('-is_primary', 'specialization_name_ar')
         return ResponseHandler.success(
             data=ProjectTrackSpecializationSerializer(specs, many=True).data
         )
 
     @action(detail=True, methods=['post'], url_path='specializations/add')
+    @handle_exceptions
     def add_specialization(self, request, pk=None):
-        """P3: ط±ط¨ط· طھط®طµطµ UMS ط¨ظ…ط³ط§ط± ظ…ط´ط±ظˆط¹"""
+        """P3: ربط تخصص UMS بمسار مشروع"""
+        self._require_classification_editor(request)
         track = self.get_object()
         data = request.data.copy()
         data['fk_track'] = track.id
@@ -51,24 +94,26 @@ class ProjectTrackMVS(GPMSScopedMVS):
         serializer.save()
         return ResponseHandler.success(
             data=serializer.data,
-            message='طھظ… ط±ط¨ط· ط§ظ„طھط®طµطµ ط¨ط§ظ„ظ…ط³ط§ط± ط¨ظ†ط¬ط§ط­'
+            message='تم ربط التخصص بالمسار بنجاح'
         )
 
     @action(detail=True, methods=['delete'], url_path=r'specializations/(?P<spec_id>\d+)/remove')
+    @handle_exceptions
     def remove_specialization(self, request, pk=None, spec_id=None):
-        """P3: ط¥ظ„ط؛ط§ط، ط±ط¨ط· طھط®طµطµ UMS ظ…ظ† ظ…ط³ط§ط± ظ…ط´ط±ظˆط¹"""
+        """P3: إلغاء ربط تخصص UMS من مسار مشروع"""
+        self._require_classification_editor(request)
         track = self.get_object()
         try:
             spec = ProjectTrackSpecialization.objects.get(
                 pk=spec_id, fk_track=track
             )
         except ProjectTrackSpecialization.DoesNotExist:
-            raise ValidationException('ظ„ظ… ظٹظڈط¹ط«ط± ط¹ظ„ظ‰ ظ‡ط°ط§ ط§ظ„ط±ط¨ط· ط£ظˆ ط£ظ†ظ‡ ط؛ظٹط± ظ…ظˆط¬ظˆط¯ ظ„ظ‡ط°ط§ ط§ظ„ظ…ط³ط§ط±.')
+            raise ValidationException('لم يُعثر على هذا الربط أو أنه غير موجود لهذا المسار.')
         spec.delete()
-        return ResponseHandler.success(message='طھظ… ط¥ط²ط§ظ„ط© ط±ط¨ط· ط§ظ„طھط®طµطµ ظ…ظ† ط§ظ„ظ…ط³ط§ط± ط¨ظ†ط¬ط§ط­')
+        return ResponseHandler.success(message='تم إزالة ربط التخصص من المسار بنجاح')
 
-class ProjectTrackSpecializationMVS(GPMSScopedMVS):
-    """P3: CRUD ظ…ط³طھظ‚ظ„ ظ„طھط®طµطµط§طھ ط§ظ„ظ…ط³ط§ط±ط§طھ (ط¨ط§ظ„ط¥ط¶ط§ظپط© ظ„ظ€ nested endpoints ظپظٹ ProjectTrackMVS)"""
+class ProjectTrackSpecializationMVS(_ClassificationBaseMVS):
+    """P3: CRUD مستقل لتخصصات المسارات (بالإضافة لـ nested endpoints في ProjectTrackMVS)"""
     queryset = ProjectTrackSpecialization.objects.all(
     ).select_related('fk_track').order_by('fk_track', '-is_primary', 'id')
     serializer_class = ProjectTrackSpecializationSerializer
@@ -85,17 +130,16 @@ class ProjectTrackSpecializationMVS(GPMSScopedMVS):
         if is_primary is not None:
             qs = qs.filter(is_primary=(is_primary.lower() == 'true'))
         return qs.order_by('fk_track', '-is_primary', 'id')
-        return qs
 
-class DifficultyLevelMVS(GPMSScopedMVS):
+class DifficultyLevelMVS(_ClassificationBaseMVS):
     queryset = DifficultyLevel.objects.filter(is_deleted=False).order_by('order', 'id')
     serializer_class = DifficultyLevelSerializer
 
-class TargetSectorMVS(GPMSScopedMVS):
+class TargetSectorMVS(_ClassificationBaseMVS):
     queryset = TargetSector.objects.filter(is_deleted=False).order_by('id')
     serializer_class = TargetSectorSerializer
 
-class TagMVS(GPMSScopedMVS):
+class TagMVS(_ClassificationBaseMVS):
     queryset = Tag.objects.filter(is_deleted=False).order_by('id')
     serializer_class = TagSerializer
 

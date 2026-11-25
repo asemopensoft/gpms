@@ -18,7 +18,7 @@
 # CELERY_TASK_DEFAULT_QUEUE = 'gpms_local_queue'
 # CELERY_WORKER_NODE_NAME = "gpms_worker@%h"
 
-from kombu import Exchange, Queue
+# Celery / Kombu disabled (unused in GPMS backend)
 #
 # SYSTEM_ID = "gpms_central"
 #

@@ -27,6 +27,7 @@ from gpms.choices import (
 )
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
+from .settings_service import SettingsService
 
 
 class ProjectService:
@@ -55,14 +56,23 @@ class ProjectService:
         min_team_size: int,
         max_team_size: int,
         project: Optional[SuggestedProject] = None,
+        branch_id: Optional[int] = None,
     ):
         """
-        التحقق من حدود سعة الفريق وعدم تعارضها مع الفرق القائمة (BR05).
+        التحقق من حدود سعة الفريق وعدم تعارضها مع لائحة المنظومة (QA-014) والفرق القائمة (BR05).
         """
         if min_team_size is None or max_team_size is None:
             return
-        if int(min_team_size) < 1:
-            raise ValidationException('الحد الأدنى لأعضاء الفريق يجب ألا يقل عن 1.')
+        min_limit = SettingsService.get_min_team_members_limit(branch_id=branch_id)
+        max_limit = SettingsService.get_max_team_members_limit(branch_id=branch_id)
+        if int(min_team_size) < min_limit:
+            raise ValidationException(
+                f'الحد الأدنى لأعضاء الفريق يجب ألا يقل عن ({min_limit}) وفق ضوابط المنظومة.'
+            )
+        if int(max_team_size) > max_limit:
+            raise ValidationException(
+                f'الحد الأقصى لأعضاء الفريق يجب ألا يتجاوز ({max_limit}) وفق ضوابط المنظومة.'
+            )
         if int(min_team_size) > int(max_team_size):
             raise ValidationException('الحد الأدنى لا يمكن أن يتجاوز الحد الأقصى للفريق.')
 
@@ -113,6 +123,21 @@ class ProjectService:
                 ProjectTag.objects.create(fk_project=project, fk_tag_id=tid)
 
     @classmethod
+    def _generate_unique_project_number(cls, branch_id: Optional[int] = None) -> str:
+        """توليد رقم تسلسلي ذري وفريد للمشروع داخل المعاملة لتفادي التصادم المتزامن."""
+        year_id = SettingsService.get_current_academic_year_id(branch_id=branch_id)
+        prefix = f"PRJ-{year_id}-"
+        all_mgr = getattr(SuggestedProject.objects, 'all_objects', None)
+        base_qs = all_mgr() if callable(all_mgr) else SuggestedProject.objects.all()
+        last_proj = base_qs.select_for_update().order_by('-id').first()
+        next_seq = (last_proj.id + 1) if last_proj else 1
+        candidate = f"{prefix}{next_seq:04d}"
+        while base_qs.filter(number=candidate).exists():
+            next_seq += 1
+            candidate = f"{prefix}{next_seq:04d}"
+        return candidate
+
+    @classmethod
     @transaction.atomic
     def create_project(
         cls,
@@ -141,9 +166,16 @@ class ProjectService:
             'لا تملك صلاحية إدخال مشروع مقترح في بنك المشاريع.',
         )
 
-        min_s = validated_data.get('min_team_size', 2)
-        max_s = validated_data.get('max_team_size', 5)
-        cls.validate_capacity_bounds(min_s, max_s)
+        branch_id = getattr(validated_data.get('fk_created_by_org'), 'id', None) or getattr(actor_user, 'fk_organization_id', None)
+        default_max = SettingsService.get_max_team_capacity_default(branch_id=branch_id)
+        min_s = validated_data.get('min_team_size', max(2, SettingsService.get_min_team_members_limit(branch_id=branch_id)))
+        max_s = validated_data.get('max_team_size', default_max)
+        validated_data.setdefault('min_team_size', min_s)
+        validated_data.setdefault('max_team_size', max_s)
+        cls.validate_capacity_bounds(min_s, max_s, branch_id=branch_id)
+
+        if not validated_data.get('number'):
+            validated_data['number'] = cls._generate_unique_project_number(branch_id=branch_id)
 
         # فرض حالة المسودة عند الإنشاء بغض النظر عن المدخلات
         validated_data['publication_status'] = PublicationStatusChoices.DRAFT
@@ -190,7 +222,15 @@ class ProjectService:
         return project
 
     @classmethod
-    def _build_project_snapshot(cls, project: SuggestedProject, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _build_project_snapshot(
+        cls,
+        project: SuggestedProject,
+        overrides: Optional[Dict[str, Any]] = None,
+        specialization_ids: Optional[List[int]] = None,
+        level_numbers: Optional[List[int]] = None,
+        university_branch_ids: Optional[List[int]] = None,
+        tag_ids: Optional[List[int]] = None,
+    ) -> Dict[str, Any]:
         overrides = overrides or {}
         snap = {}
         for field in (
@@ -202,11 +242,35 @@ class ProjectService:
         ):
             snap[field] = overrides.get(field, getattr(project, field))
         for fk_field in ('fk_output_type', 'fk_track', 'fk_difficulty', 'fk_sector'):
-            val = overrides.get(fk_field)
-            if val is not None:
-                snap[f'{fk_field}_id'] = getattr(val, 'pk', val)
+            if fk_field in overrides:
+                val = overrides[fk_field]
+                snap[f'{fk_field}_id'] = getattr(val, 'pk', val) if val is not None else None
+            elif f'{fk_field}_id' in overrides:
+                snap[f'{fk_field}_id'] = overrides[f'{fk_field}_id']
             else:
                 snap[f'{fk_field}_id'] = getattr(project, f'{fk_field}_id')
+
+        # WF04 / QA-016: حفظ علاقات M2M ضمن لقطة الإصدار حتى لا تُفقد عند الاعتماد
+        snap['specialization_ids'] = (
+            [int(x) for x in specialization_ids if x]
+            if specialization_ids is not None
+            else list(project.specializations.filter(is_deleted=False).values_list('fk_specialization_id', flat=True))
+        )
+        snap['level_numbers'] = (
+            [int(x) for x in level_numbers if x]
+            if level_numbers is not None
+            else list(project.levels.filter(is_deleted=False).values_list('level_number', flat=True))
+        )
+        snap['university_branch_ids'] = (
+            [int(x) for x in university_branch_ids if x]
+            if university_branch_ids is not None
+            else list(project.universities.filter(is_deleted=False).values_list('fk_branch_id', flat=True))
+        )
+        snap['tag_ids'] = (
+            [int(x) for x in tag_ids if x]
+            if tag_ids is not None
+            else list(ProjectTag.objects.filter(fk_project=project, is_deleted=False).values_list('fk_tag_id', flat=True))
+        )
         return snap
 
     @classmethod
@@ -245,12 +309,13 @@ class ProjectService:
         # التحقق من أن غير المركزيين لا يعدلون مشروع جامعة أخرى
         if not GPMSAccessControl.is_central_actor(actor_user):
             allowed_branches = GPMSAccessControl.get_user_branch_ids(actor_user)
-            if project.fk_created_by_org_id and allowed_branches and project.fk_created_by_org_id not in allowed_branches:
+            if not allowed_branches or (project.fk_created_by_org_id and project.fk_created_by_org_id not in allowed_branches):
                 raise PermissionDenied('لا يمكنك تعديل مشروع يتبع لجامعة أخرى.')
 
+        branch_id = project.fk_created_by_org_id or getattr(actor_user, 'fk_organization_id', None)
         min_s = validated_data.get('min_team_size', project.min_team_size)
         max_s = validated_data.get('max_team_size', project.max_team_size)
-        cls.validate_capacity_bounds(min_s, max_s, project=project)
+        cls.validate_capacity_bounds(min_s, max_s, project=project, branch_id=branch_id)
 
         # منع تمرير حقول الحالة مباشرة عبر التحديث العادي
         for protected_field in ('publication_status', 'is_published', 'fk_approved_by', 'approved_at', 'current_revision'):
@@ -258,13 +323,18 @@ class ProjectService:
 
         # BR04 / WF04: إذا كان المشروع منشوراً والتعديل من غير الإدارة المركزية، يسجل كإصدار معلق
         if project.publication_status == PublicationStatusChoices.PUBLISHED and not GPMSAccessControl.is_central_actor(actor_user):
-            cls.create_revision(
+            revision = cls.create_revision(
                 project=project,
                 actor_user=actor_user,
                 proposed_changes=validated_data,
+                specialization_ids=specialization_ids,
+                level_numbers=level_numbers,
+                university_branch_ids=university_branch_ids,
+                tag_ids=tag_ids,
                 reason=change_reason or 'تعديل على مشروع منشور بانتظار المراجعة المركزية',
                 request=request,
             )
+            project._pending_revision = revision
             return project
 
         old_snapshot = cls._build_project_snapshot(project)
@@ -316,6 +386,20 @@ class ProjectService:
                 GPMSRoleChoices.R06_SUPERVISOR,
             ],
         )
+
+        # التحقق من ملكية المشروع أو نطاق الجامعة لغير المركزيين
+        if not GPMSAccessControl.is_central_actor(actor_user):
+            allowed_branches = GPMSAccessControl.get_user_branch_ids(actor_user)
+            is_owner = project.fk_created_by_id == getattr(actor_user, 'id', None)
+            in_branch = bool(
+                project.fk_created_by_org_id
+                and allowed_branches
+                and project.fk_created_by_org_id in allowed_branches
+            )
+            if project.fk_created_by_org_id and not in_branch and not is_owner:
+                raise PermissionDenied('لا يمكنك إرسال مشروع يتبع لجامعة أخرى للمراجعة.')
+            if not is_owner and not in_branch:
+                raise PermissionDenied('لا تملك صلاحية إرسال هذا المشروع للمراجعة المركزية.')
 
         allowed_from = {
             PublicationStatusChoices.DRAFT,
@@ -387,14 +471,6 @@ class ProjectService:
         if decision in (PublicationStatusChoices.REJECTED, PublicationStatusChoices.CHANGES_REQUESTED):
             if not reason or not str(reason).strip():
                 raise ValidationException('يجب كتابة سبب الرفض أو التعديلات المطلوبة.')
-
-        # منع الاعتماد الذاتي لغير الأدوار المركزية (R01/R02) إذا كان هو منشئ المسودة
-        if (
-            decision in (PublicationStatusChoices.PUBLISHED, PublicationStatusChoices.APPROVED)
-            and project.fk_created_by_id == actor_user.id
-            and not GPMSAccessControl.is_central_actor(actor_user)
-        ):
-            raise PermissionDenied('لا يجوز لمنشئ المسودة غير المركزي اعتماد نشر مشروعه ذاتياً.')
 
         # BR03: في حال كان المشروع منشوراً ويُراد تحويله لحالة غير منشورة، تحقق من عدم وجود فرق نشطة
         if project.publication_status == PublicationStatusChoices.PUBLISHED and decision != PublicationStatusChoices.PUBLISHED:
@@ -499,20 +575,32 @@ class ProjectService:
         project: SuggestedProject,
         actor_user,
         proposed_changes: Dict[str, Any],
+        specialization_ids: Optional[List[int]] = None,
+        level_numbers: Optional[List[int]] = None,
+        university_branch_ids: Optional[List[int]] = None,
+        tag_ids: Optional[List[int]] = None,
         reason: str = '',
         request=None,
     ) -> SuggestedProjectRevision:
         """
         BR04 & WF04: إنشاء إصدار تعديل على مشروع منشور دون المساس بالنسخة المنشورة حتى يُعتمد مركزياً.
         """
+        branch_id = project.fk_created_by_org_id or getattr(actor_user, 'fk_organization_id', None)
         min_s = proposed_changes.get('min_team_size', project.min_team_size)
         max_s = proposed_changes.get('max_team_size', project.max_team_size)
-        cls.validate_capacity_bounds(min_s, max_s, project=project)
+        cls.validate_capacity_bounds(min_s, max_s, project=project, branch_id=branch_id)
 
         last_rev = project.revisions.filter(is_deleted=False).order_by('-revision_no').first()
         next_rev_no = (last_rev.revision_no + 1) if last_rev else (project.current_revision + 1)
 
-        snapshot = cls._build_project_snapshot(project, overrides=proposed_changes)
+        snapshot = cls._build_project_snapshot(
+            project,
+            overrides=proposed_changes,
+            specialization_ids=specialization_ids,
+            level_numbers=level_numbers,
+            university_branch_ids=university_branch_ids,
+            tag_ids=tag_ids,
+        )
         revision = SuggestedProjectRevision.objects.create(
             fk_project=project,
             revision_no=next_rev_no,
@@ -560,11 +648,14 @@ class ProjectService:
         project = SuggestedProject.objects.select_for_update().get(pk=revision.fk_project_id)
         if approve:
             snap = revision.snapshot_json or {}
+            branch_id = project.fk_created_by_org_id or getattr(actor_user, 'fk_organization_id', None)
             cls.validate_capacity_bounds(
                 snap.get('min_team_size', project.min_team_size),
                 snap.get('max_team_size', project.max_team_size),
                 project=project,
+                branch_id=branch_id,
             )
+            nullable_fields = {'fk_difficulty_id', 'fk_sector_id'}
             for field in (
                 'title', 'description', 'problem', 'example',
                 'student_benefits', 'community_impact', 'suggested_tech',
@@ -573,10 +664,19 @@ class ProjectService:
                 'is_all_specializations', 'is_all_levels', 'is_all_universities',
                 'fk_output_type_id', 'fk_track_id', 'fk_difficulty_id', 'fk_sector_id',
             ):
-                if field in snap and snap[field] is not None:
+                if field in snap and (snap[field] is not None or field in nullable_fields):
                     setattr(project, field, snap[field])
             project.current_revision = revision.revision_no
             project.save()
+
+            # WF04 / QA-016: نقل جميع علاقات M2M المحفوظة في لقطة التعديل
+            cls._sync_scope_relations(
+                project,
+                specialization_ids=snap.get('specialization_ids') if 'specialization_ids' in snap else None,
+                level_numbers=snap.get('level_numbers') if 'level_numbers' in snap else None,
+                university_branch_ids=snap.get('university_branch_ids') if 'university_branch_ids' in snap else None,
+                tag_ids=snap.get('tag_ids') if 'tag_ids' in snap else None,
+            )
             revision.review_status = RevisionReviewStatusChoices.APPROVED
         else:
             if not reason or not str(reason).strip():

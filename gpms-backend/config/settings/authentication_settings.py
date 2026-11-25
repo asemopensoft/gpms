@@ -122,7 +122,7 @@ KEYCLOAK_ROLE_MAPPING = {
 # 📱 Allowed Client Applications (HMAC-SHA256 Signature Auth)
 # ═══════════════════════════════════════════════════════════════
 
-CLIENT_SIGNATURE_MAX_AGE = 10000  # 5 minutes
+CLIENT_SIGNATURE_MAX_AGE = 300  # 5 minutes
 
 ALLOWED_CLIENTS = []
 _clients_json = config('ALLOWED_CLIENTS_JSON', default='')
@@ -181,7 +181,7 @@ KEYCLOAK_ADMIN_USERNAME = config('KEYCLOAK_ADMIN_USERNAME', default='admin')
 KEYCLOAK_ADMIN_PASSWORD = config('KEYCLOAK_ADMIN_PASSWORD', default='')
 KEYCLOAK_ADMIN_CLIENT_ID = config('KEYCLOAK_ADMIN_CLIENT_ID', default='admin-cli')
 KEYCLOAK_ADMIN_CLIENT_SECRET = config('KEYCLOAK_ADMIN_CLIENT_SECRET', default='')
-KEYCLOAK_REQUIRED_CLIENT_ROLE = config('KEYCLOAK_REQUIRED_CLIENT_ROLE', default='admin-cli')
+KEYCLOAK_REQUIRED_CLIENT_ROLE = config('KEYCLOAK_REQUIRED_CLIENT_ROLE', default='access-login-role-unified-educational-platform')
 KEYCLOAK_USE_SERVICE_ACCOUNT = config('KEYCLOAK_USE_SERVICE_ACCOUNT', default=True, cast=bool)
 KEYCLOAK_VERIFY_SSL = config('KEYCLOAK_VERIFY_SSL', default=True, cast=bool)
 KEYCLOAK_SYNC_ON_FAILURE = config('KEYCLOAK_SYNC_ON_FAILURE', default='queue')

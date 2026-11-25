@@ -253,30 +253,70 @@ class UMSIntegrationBridge:
     # ─────────────────────────────────────────────────────────────────────────
 
     @classmethod
-    def _build_student_dto_from_user(cls, user: User, override_meta: Optional[dict] = None) -> Optional[StudentProfileDTO]:
+    def _get_user_active_group_names(cls, user) -> Set[str]:
+        """استرجاع أسماء مجموعات Core النشطة للمستخدم دون استعلامات زائدة إن كانت محملة مسبقاً."""
+        group_names: Set[str] = set()
+        if not user:
+            return group_names
+        try:
+            prefetched = getattr(user, '_prefetched_objects_cache', None)
+            if isinstance(prefetched, dict) and 'groups' in prefetched:
+                for g in prefetched['groups']:
+                    if not getattr(g, 'is_active', True):
+                        continue
+                    g_en = getattr(g, 'name_en', None)
+                    g_ar = getattr(g, 'name_ar', None)
+                    if g_en:
+                        group_names.add(g_en.strip().lower())
+                    if g_ar:
+                        group_names.add(g_ar.strip().lower())
+                return group_names
+            for g_en, g_ar in user.groups.filter(is_active=True).values_list('name_en', 'name_ar'):
+                if g_en:
+                    group_names.add(g_en.strip().lower())
+                if g_ar:
+                    group_names.add(g_ar.strip().lower())
+        except Exception:
+            pass
+        return group_names
+
+    @classmethod
+    def _build_student_dto_from_user(
+        cls,
+        user: User,
+        override_meta: Optional[dict] = None,
+        *,
+        registry: Optional[dict] = None,
+        sections_map: Optional[Dict[int, dict]] = None,
+        specs_map: Optional[Dict[int, dict]] = None,
+        default_year: Optional[int] = None,
+    ) -> Optional[StudentProfileDTO]:
         if not user:
             return None
         meta = override_meta or {}
-        reg = cls._get_custom_registry()
+        reg = registry if registry is not None else cls._get_custom_registry()
         student_overrides = (reg.get('students_by_username') or {}).get(user.username, {})
         if not student_overrides:
             student_overrides = (reg.get('students_by_id') or {}).get(str(user.id), {})
 
         merged = {**student_overrides, **meta}
 
-        # التحقق من أن المستخدم طالب فعلاً أو مسجل في سجل الطلاب
+        # التحقق من أن المستخدم طالب فعلاً عبر Core UserType أو مجموعة الطلاب أو سجل UMS (وليس اسم المستخدم)
         ut_name = getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or ''
         ut_id = getattr(user, 'fk_user_type_id', None)
+        group_names = cls._get_user_active_group_names(user)
         is_student_user = (
             ut_id == 2
             or ut_name.lower() == 'student'
-            or user.username.startswith('student')
+            or 'r07' in group_names
+            or 'gpms students' in group_names
+            or 'مجموعة الطلاب' in group_names
             or bool(merged)
         )
         if not is_student_user:
             return None
 
-        # تحديد التخصص والقسم الافتراضي الواقعي حسب الطالب إن لم يُحدد في السجل
+        # تحديد التخصص والقسم الافتراضي الواقعي حسب سجل الطالب التجريبي إن لم يُحدد في السجل
         default_spec = 101
         default_sec = 101
         default_level = 4
@@ -288,20 +328,23 @@ class UMSIntegrationBridge:
             default_sec = 102
 
         spec_id = int(merged.get('specialization_id', default_spec))
-        specs_map = cls.get_specializations_map([spec_id])
-        spec_info = specs_map.get(spec_id, {"name_ar": "علوم الحاسوب", "section_id": default_sec})
+        resolved_specs = specs_map if specs_map is not None else cls.get_specializations_map([spec_id])
+        spec_info = resolved_specs.get(spec_id, {"name_ar": "علوم الحاسوب", "section_id": default_sec})
 
         sec_id = int(merged.get('section_id', spec_info.get('section_id', default_sec)))
-        secs_map = cls.get_sections_map([sec_id])
-        sec_info = secs_map.get(sec_id, {"name_ar": "قسم علوم الحاسوب"})
+        resolved_secs = sections_map if sections_map is not None else cls.get_sections_map([sec_id])
+        sec_info = resolved_secs.get(sec_id, {"name_ar": "قسم علوم الحاسوب"})
 
         branch_id = int(merged.get('branch_id') or getattr(user, 'fk_organization_id', None) or 1)
         branch_name = getattr(getattr(user, 'fk_organization', None), 'name_ar', '') or 'كلية الحاسوب والذكاء الاصطناعي'
 
+        if default_year is None:
+            from .settings_service import SettingsService
+            default_year = SettingsService.get_current_academic_year_id(branch_id=branch_id)
         student_id = int(merged.get('student_id', user.id))
-        batch_id = int(merged.get('student_batch_id', 202600 + student_id))
+        batch_id = int(merged.get('student_batch_id', (default_year * 100) + student_id))
         level_number = int(merged.get('level_number', default_level))
-        academic_year_id = int(merged.get('academic_year_id', 2026))
+        academic_year_id = int(merged.get('academic_year_id', default_year))
         student_status = int(merged.get('student_status', UMSStudentStatus.ACTIVE))
 
         full_name = merged.get('full_name_ar') or cls.format_user_name(user) or user.username
@@ -311,7 +354,7 @@ class UMSIntegrationBridge:
             user_id=user.id,
             username=user.username,
             full_name_ar=full_name,
-            academic_no=str(merged.get('academic_no', f"2026{student_id:04d}")),
+            academic_no=str(merged.get('academic_no', f"{default_year}{student_id:04d}")),
             student_batch_id=batch_id,
             branch_id=branch_id,
             branch_name=branch_name,
@@ -345,11 +388,13 @@ class UMSIntegrationBridge:
                     )
                     row = cursor.fetchone()
                     if row:
+                        from .settings_service import SettingsService
                         s_id, full_name, acad_no, spec_id = row
                         spec_id = spec_id or 101
-                        batch_id = 2026
                         branch_id = getattr(user, 'fk_organization_id', None) or 1
-                        acad_year_id = 2026
+                        default_year = SettingsService.get_current_academic_year_id(branch_id=branch_id)
+                        batch_id = default_year
+                        acad_year_id = default_year
                         s_status = UMSStudentStatus.ACTIVE
                         level_no = 4
                         if cls._has_table('student_affairs_studentbatch'):
@@ -373,7 +418,7 @@ class UMSIntegrationBridge:
                         return cls._build_student_dto_from_user(user, {
                             'student_id': s_id,
                             'full_name_ar': full_name,
-                            'academic_no': acad_no or f"2026{s_id:04d}",
+                            'academic_no': acad_no or f"{default_year}{s_id:04d}",
                             'specialization_id': spec_id,
                             'student_batch_id': batch_id,
                             'branch_id': branch_id,
@@ -400,6 +445,8 @@ class UMSIntegrationBridge:
                 user = User.objects.filter(id=by_id['user_id']).first()
             if user:
                 return cls._build_student_dto_from_user(user, by_id)
+            from .settings_service import SettingsService
+            default_year = SettingsService.get_current_academic_year_id(branch_id=int(by_id.get('branch_id', 1)))
             spec_id = int(by_id.get('specialization_id', 101))
             sec_id = int(by_id.get('section_id', 101))
             return StudentProfileDTO(
@@ -407,8 +454,8 @@ class UMSIntegrationBridge:
                 user_id=by_id.get('user_id'),
                 username=by_id.get('username', f'student_{student_id}'),
                 full_name_ar=by_id.get('full_name_ar', f'طالب أكاديمي #{student_id}'),
-                academic_no=str(by_id.get('academic_no', f'2026{int(student_id):04d}')),
-                student_batch_id=int(by_id.get('student_batch_id', 202600 + int(student_id))),
+                academic_no=str(by_id.get('academic_no', f'{default_year}{int(student_id):04d}')),
+                student_batch_id=int(by_id.get('student_batch_id', (default_year * 100) + int(student_id))),
                 branch_id=int(by_id.get('branch_id', 1)),
                 branch_name=by_id.get('branch_name', 'كلية الحاسوب والذكاء الاصطناعي'),
                 college_id=1,
@@ -417,7 +464,7 @@ class UMSIntegrationBridge:
                 specialization_id=spec_id,
                 specialization_name=cls.get_specializations_map([spec_id]).get(spec_id, {}).get('name_ar', ''),
                 level_number=int(by_id.get('level_number', 4)),
-                academic_year_id=int(by_id.get('academic_year_id', 2026)),
+                academic_year_id=int(by_id.get('academic_year_id', default_year)),
                 student_status=int(by_id.get('student_status', UMSStudentStatus.ACTIVE)),
             )
 
@@ -467,40 +514,65 @@ class UMSIntegrationBridge:
         return cls._build_employee_dto(user)
 
     @classmethod
-    def _build_employee_dto(cls, user: User) -> Optional[EmployeeProfileDTO]:
-        reg = cls._get_custom_registry()
+    def _build_employee_dto(
+        cls,
+        user: User,
+        *,
+        registry: Optional[dict] = None,
+        sections_map: Optional[Dict[int, dict]] = None,
+    ) -> Optional[EmployeeProfileDTO]:
+        reg = registry if registry is not None else cls._get_custom_registry()
         emp_meta = (reg.get('employees_by_username') or {}).get(user.username, {})
         if not emp_meta:
             emp_meta = (reg.get('employees_by_id') or {}).get(str(user.id), {})
 
         ut_id = getattr(user, 'fk_user_type_id', None)
         ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
+        group_names = cls._get_user_active_group_names(user)
 
         is_student = (
-            (ut_id == 2 or ut_name == 'student' or user.username.startswith('student'))
+            (
+                ut_id == 2
+                or ut_name == 'student'
+                or 'r07' in group_names
+                or 'gpms students' in group_names
+                or 'مجموعة الطلاب' in group_names
+            )
             and not emp_meta
         )
         if is_student:
             return None
 
-        is_supervisor = (
-            ut_id in (3, 5)
-            or ut_name in ('teacher', 'employee')
-            or 'supervisor' in user.username
-            or 'chair' in user.username
-            or bool(emp_meta.get('is_supervisor_eligible', True))
+        # تحديد رئاسة القسم حصراً من مجموعة Core أو البيانات الوصفية الصريحة (دون أي مطابقة نصية لاسم المستخدم)
+        is_chair_group = (
+            'r05' in group_names
+            or 'gpms department heads' in group_names
+            or 'مجموعة رؤساء الأقسام' in group_names
         )
-        is_chair = (
-            'chair' in user.username
-            or bool(emp_meta.get('is_department_head', False))
-        )
+        is_chair = is_chair_group or bool(emp_meta.get('is_department_head', False))
+
+        # الأهلية للإشراف افتراضياً False ما لم يكن معلماً (ut_id==5) أو ضمن مجموعة المشرفين/المديرين أو مُصرحاً له صراحة
+        if 'is_supervisor_eligible' in emp_meta:
+            is_supervisor = bool(emp_meta.get('is_supervisor_eligible'))
+        else:
+            is_supervisor = (
+                ut_id == 5
+                or ut_name == 'teacher'
+                or 'r06' in group_names
+                or 'gpms supervisors' in group_names
+                or 'مجموعة المشرفين الأكاديميين' in group_names
+                or 'r01' in group_names
+                or 'gpms administrators' in group_names
+                or 'مجموعة مديري gpms' in group_names
+            )
 
         sec_id = int(emp_meta.get('section_id', 101))
         headed_sections = emp_meta.get('headed_section_ids')
         if headed_sections is None:
             headed_sections = [101, 102, 103] if is_chair else []
 
-        sec_name = cls.get_sections_map([sec_id]).get(sec_id, {}).get('name_ar', 'قسم علوم الحاسوب')
+        resolved_secs = sections_map if sections_map is not None else cls.get_sections_map([sec_id])
+        sec_name = resolved_secs.get(sec_id, {}).get('name_ar', 'قسم علوم الحاسوب')
 
         return EmployeeProfileDTO(
             employee_id=int(emp_meta.get('employee_id', user.id)),
@@ -520,13 +592,36 @@ class UMSIntegrationBridge:
         clean_ids = list({int(eid) for eid in employee_ids if eid})
         if not clean_ids:
             return {}
-        users = User.objects.select_related('fk_organization', 'fk_user_type').filter(id__in=clean_ids)
+        reg = cls._get_custom_registry()
+        sections_map = cls.get_sections_map()
+        users = (
+            User.objects.select_related('fk_organization', 'fk_user_type')
+            .prefetch_related('groups')
+            .filter(id__in=clean_ids)
+        )
         out: Dict[int, EmployeeProfileDTO] = {}
         for u in users:
-            dto = cls._build_employee_dto(u)
+            dto = cls._build_employee_dto(u, registry=reg, sections_map=sections_map)
             if dto:
                 out[u.id] = dto
         return out
+
+    @classmethod
+    def get_supervisor_active_team_counts(cls, branch_id: Optional[int] = None) -> Dict[int, int]:
+        """إرجاع عدد الفرق النشطة (APPROVED / IN_PROGRESS) المسندة لكل مشرف أكاديمي."""
+        from django.db.models import Count
+        from gpms.models import ProjectTeam
+        from gpms.choices import TeamStatusChoices
+
+        qs = ProjectTeam.objects.filter(
+            is_deleted=False,
+            fk_supervisor_employee_id__isnull=False,
+            status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS],
+        )
+        if branch_id is not None:
+            qs = qs.filter(fk_branch_id=branch_id)
+        rows = qs.values('fk_supervisor_employee_id').annotate(active_count=Count('id'))
+        return {int(row['fk_supervisor_employee_id']): int(row['active_count']) for row in rows}
 
     @classmethod
     def is_valid_supervisor(cls, employee_id: int, branch_id: Optional[int] = None) -> bool:

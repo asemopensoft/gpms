@@ -1,16 +1,19 @@
-﻿"""
+"""
 gpms/apis/evaluation.py
-APIs ظ„ظ„ط¥ط±ط´ط§ط¯ ط§ظ„ط£ظƒط§ط¯ظٹظ…ظٹ ظˆظ…ط¹ط§ظٹظٹط± ط§ظ„طھظ‚ظٹظٹظ…
-طھط·ط¨ظ‚ ط§ظ„ظ‚ط§ط¹ط¯ط©: BR30 ظˆط§ظ„ظ…ط³ط§ط±: WF22.
-P1: ط¯ط¹ظ… ظپظ„طھط±ط© CriteriaSet ط¨ط§ظ„ظƒظ„ظٹط© ظˆط§ظ„ظ…ط³ط§ط± + endpoint ظ„ظ„ط­ظ„ ط§ظ„طھظ„ظ‚ط§ط¦ظٹ
+APIs للإرشاد الأكاديمي ومعايير التقييم
+تطبق القاعدة: BR30 والمسار: WF22.
+P1: دعم فلترة CriteriaSet بالكلية والمسار + endpoint للحل التلقائي
 """
 from decimal import Decimal
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
+from OpenSoftCoreV41.utils.helpers.exceptions import handle_exceptions
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
 from .base import GPMSScopedMVS
+from gpms.choices import GPMSRoleChoices
+from gpms.permissions import GPMSAccessControl
 from gpms.models import JourneyStep, CriteriaSet, SelectionCriterion
 from gpms.serializers import (
     JourneyStepSerializer,
@@ -18,6 +21,12 @@ from gpms.serializers import (
     SelectionCriterionSerializer,
 )
 from gpms.services import AuditService, EvaluationService
+
+CRITERIA_EDITOR_ROLES = [
+    GPMSRoleChoices.R01_ADMIN,
+    GPMSRoleChoices.R02_MINISTRY,
+    GPMSRoleChoices.R04_UNIVERSITY_ADMIN,
+]
 
 class JourneyStepMVS(GPMSScopedMVS):
     queryset = JourneyStep.objects.filter(
@@ -30,9 +39,42 @@ class CriteriaSetMVS(GPMSScopedMVS):
         is_deleted=False
     ).select_related('fk_output_type', 'fk_branch', 'fk_track').prefetch_related('criteria').order_by('-id')
     serializer_class = CriteriaSetSerializer
+    branch_lookup_field = 'fk_branch_id'
+    branch_allow_null = True
+    restore_allowed_roles = CRITERIA_EDITOR_ROLES
+
+    def _require_criteria_editor(self, request):
+        GPMSAccessControl.require_roles(
+            request.user,
+            CRITERIA_EDITOR_ROLES,
+            'إدارة مجموعات معايير التقييم ونشرها محصورة بالإدارة المركزية أو إدارة الجامعة.',
+        )
+
+    @handle_exceptions
+    def create(self, request, *args, **kwargs):
+        self._require_criteria_editor(request)
+        return super().create(request, *args, **kwargs)
+
+    @handle_exceptions
+    def update(self, request, *args, **kwargs):
+        self._require_criteria_editor(request)
+        return super().update(request, *args, **kwargs)
+
+    @handle_exceptions
+    def partial_update(self, request, *args, **kwargs):
+        self._require_criteria_editor(request)
+        return super().partial_update(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if instance.is_published:
+            raise ValidationException(
+                'لا يمكن تعديل مجموعة معايير منشورة ومعتمدة في التقييم (BR30).'
+            )
+        return super().perform_update(serializer)
 
     def get_queryset(self):
-        """P1: ظپظ„طھط±ط© ظ‚ط§ط¦ظ…ط© CriteriaSet ط¨ظ€ branch_id ظˆ track_id ظˆ output_type_id"""
+        """P1: فلترة قائمة CriteriaSet بـ branch_id و track_id و output_type_id"""
         qs = super().get_queryset()
         params = self.request.query_params
 
@@ -62,16 +104,8 @@ class CriteriaSetMVS(GPMSScopedMVS):
     )
     def resolve(self, request):
         """
-        P1: ط­ظ„ ط£ظپط¶ظ„ CriteriaSet ظ…ظ†ط´ظˆط± طھظ„ظ‚ط§ط¦ظٹط§ظ‹ ط­ط³ط¨ ط§ظ„ط£ظˆظ„ظˆظٹط©.
-
-        Query params:
-          ?output_type_id=X   (ط§ط®طھظٹط§ط±ظٹ)
-          ?branch_id=Y        (ط§ط®طھظٹط§ط±ظٹ)
-          ?track_id=Z         (ط§ط®طھظٹط§ط±ظٹ)
-
-        ط§ظ„ط£ظˆظ„ظˆظٹط©:
-          Branch+OutputType+Track â†’ Branch+OutputType â†’ OutputType+Track
-          â†’ OutputType â†’ Branch â†’ Global
+        P1: حل أفضل CriteriaSet منشور تلقائياً حسب الأولوية:
+          Branch+OutputType+Track -> Branch+OutputType -> OutputType+Track -> OutputType -> Branch -> Global
         """
         params = request.query_params
         output_type_id = params.get('output_type_id') or params.get('output_type')
@@ -89,13 +123,14 @@ class CriteriaSetMVS(GPMSScopedMVS):
     def publish(self, request, pk=None):
         """
         WF22 & BR30:
-        ظ†ط´ط± ظ…ط¬ظ…ظˆط¹ط© ط§ظ„ظ…ط¹ط§ظٹظٹط± ط¨ط¹ط¯ ط§ظ„طھط­ظ‚ظ‚ ط§ظ„طµط§ط±ظ… ظ…ظ† ط£ظ† ظ…ط¬ظ…ظˆط¹ ط£ظˆط²ط§ظ† ظ…ط¹ط§ظٹظٹط±ظ‡ط§ = 100.00% طھظ…ط§ظ…ط§ظ‹.
+        نشر مجموعة المعايير بعد التحقق الصارم من أن مجموع أوزان معاييرها = 100.00% تماماً.
         """
+        self._require_criteria_editor(request)
         criteria_set = self.get_object()
         total = criteria_set.total_weight
         if total != Decimal('100.00'):
             raise ValidationException(
-                f'ظ„ط§ ظٹظ…ظƒظ† ظ†ط´ط± ظ…ط¬ظ…ظˆط¹ط© ط§ظ„ظ…ط¹ط§ظٹظٹط± ظ„ط£ظ† ظ…ط¬ظ…ظˆط¹ ط§ظ„ط£ظˆط²ط§ظ† ط§ظ„ط­ط§ظ„ظٹ ({total}%) ظ„ط§ ظٹط³ط§ظˆظٹ 100% (BR30).'
+                f'لا يمكن نشر مجموعة المعايير لأن مجموع الأوزان الحالي ({total}%) لا يساوي 100% (BR30).'
             )
 
         criteria_set.is_published = True
@@ -107,17 +142,24 @@ class CriteriaSetMVS(GPMSScopedMVS):
             entity_type='CriteriaSet',
             entity_id=criteria_set.id,
             new_values={'is_published': True, 'total_weight': str(total)},
-            reason='ظ†ط´ط± ظ…ط¬ظ…ظˆط¹ط© ظ…ط¹ط§ظٹظٹط± ط§ظ„طھظ‚ظٹظٹظ… ط¨ط¹ط¯ ط§ظ„طھط­ظ‚ظ‚ ظ…ظ† طھظˆط§ط²ظ† ط§ظ„ط£ظˆط²ط§ظ† 100%',
+            reason='نشر مجموعة معايير التقييم بعد التحقق من توازن الأوزان 100%',
             request=request,
         )
         return ResponseHandler.success(
             data=CriteriaSetSerializer(criteria_set).data,
-            message='طھظ… ظ†ط´ط± ظ…ط¬ظ…ظˆط¹ط© ط§ظ„ظ…ط¹ط§ظٹظٹط± ط¨ظ†ط¬ط§ط­ (ظ…ط¬ظ…ظˆط¹ ط§ظ„ط£ظˆط²ط§ظ† 100%)'
+            message='تم نشر مجموعة المعايير بنجاح (مجموع الأوزان 100%)'
         )
+
+    def validate_destroy(self, instance):
+        self._require_criteria_editor(self.request)
+        if instance.is_published:
+            raise ValidationException(
+                'لا يمكن حذف مجموعة معايير منشورة ومعتمدة في التقييم (BR30).'
+            )
 
     @action(detail=True, methods=['get'], url_path='criteria')
     def criteria(self, request, pk=None):
-        """ظ‚ط§ط¦ظ…ط© ظ…ط¹ط§ظٹظٹط± ظ…ط¬ظ…ظˆط¹ط© ظ…ط¹ظٹظ†ط©"""
+        """قائمة معايير مجموعة معينة"""
         criteria_set = self.get_object()
         criteria = criteria_set.criteria.filter(is_deleted=False).order_by('order', 'id')
         return ResponseHandler.success(
@@ -129,12 +171,73 @@ class SelectionCriterionMVS(GPMSScopedMVS):
         is_deleted=False
     ).select_related('fk_set').order_by('fk_set', 'order', 'id')
     serializer_class = SelectionCriterionSerializer
+    branch_lookup_field = 'fk_set__fk_branch_id'
+    branch_allow_null = True
+    restore_allowed_roles = CRITERIA_EDITOR_ROLES
 
-    def perform_destroy(self, instance):
+    def _require_criteria_editor(self, request):
+        GPMSAccessControl.require_roles(
+            request.user,
+            CRITERIA_EDITOR_ROLES,
+            'إدارة معايير التقييم محصورة بالإدارة المركزية أو إدارة الجامعة.',
+        )
+
+    @handle_exceptions
+    def create(self, request, *args, **kwargs):
+        self._require_criteria_editor(request)
+        return super().create(request, *args, **kwargs)
+
+    @handle_exceptions
+    def update(self, request, *args, **kwargs):
+        self._require_criteria_editor(request)
+        return super().update(request, *args, **kwargs)
+
+    @handle_exceptions
+    def partial_update(self, request, *args, **kwargs):
+        self._require_criteria_editor(request)
+        return super().partial_update(request, *args, **kwargs)
+
+    def validate_destroy(self, instance):
+        self._require_criteria_editor(self.request)
         cset = instance.fk_set
         if cset and cset.is_published:
             raise ValidationException(
-                'ظ„ط§ ظٹظ…ظƒظ† ط­ط°ظپ ظ…ط¹ظٹط§ط± ظ…ظ† ظ…ط¬ظ…ظˆط¹ط© ظ…ط¹ط§ظٹظٹط± ظ…ظ†ط´ظˆط±ط© ظ„ط£ظ† ط°ظ„ظƒ ظٹط®ظ„ ط¨ط´ط±ط· ط§ظƒطھظ…ط§ظ„ ط§ظ„ط£ظˆط²ط§ظ† 100% (BR30).'
+                'لا يمكن حذف معيار من مجموعة معايير منشورة لأن ذلك يخل بشرط اكتمال الأوزان 100% (BR30).'
             )
+
+    def validate_restore(self, instance):
+        self._require_criteria_editor(self.request)
+        cset = instance.fk_set
+        if cset and cset.is_published:
+            raise ValidationException(
+                'لا يمكن استعادة معيار إلى مجموعة معايير منشورة لأن ذلك يخل بشرط اكتمال الأوزان 100% (BR30).'
+            )
+
+    def perform_create(self, serializer):
+        self._require_criteria_editor(self.request)
+        cset = serializer.validated_data.get('fk_set')
+        if cset and cset.is_published:
+            raise ValidationException(
+                'لا يمكن إضافة معيار جديد إلى مجموعة معايير منشورة لأن ذلك يخل بشرط اكتمال الأوزان 100% (BR30).'
+            )
+        return super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        self._require_criteria_editor(self.request)
+        instance = self.get_object()
+        cset = instance.fk_set
+        new_cset = serializer.validated_data.get('fk_set', cset)
+        if cset and cset.is_published:
+            raise ValidationException(
+                'لا يمكن تعديل أي معيار داخل مجموعة معايير منشورة حفاظاً على سلامة معايير التقييم 100% (BR30).'
+            )
+        if new_cset and new_cset != cset and new_cset.is_published:
+            raise ValidationException(
+                'لا يمكن نقل معيار إلى مجموعة معايير منشورة (BR30).'
+            )
+        return super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        self.validate_destroy(instance)
         return super().perform_destroy(instance)
 

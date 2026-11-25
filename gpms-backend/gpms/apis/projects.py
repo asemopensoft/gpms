@@ -1,19 +1,24 @@
-﻿"""
+"""
 gpms/apis/projects.py
 APIs للمشاريع المقترحة، إصدارات التعديلات، والمشاريع المنفذة
 تطبق القواعد: BR01–BR11 والمسارات: WF01–WF06, WF26.
 """
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny
+from OpenSoftCoreV41.utils.helpers.exceptions import handle_exceptions
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
 from .base import GPMSScopedMVS
+from gpms.permissions import GPMSAccessControl
 from gpms.models import (
     SuggestedProject,
     SuggestedProjectRevision,
     ExecutedProject,
     ProjectPublicationDecision,
+    ProjectTrackSpecialization,
 )
 from gpms.serializers import (
     SuggestedProjectSerializer,
@@ -23,6 +28,7 @@ from gpms.serializers import (
     ProjectPublicationDecisionSerializer,
 )
 from gpms.choices import (
+    GPMSRoleChoices,
     PublicationStatusChoices,
     ExecutedProjectStatusChoices,
 )
@@ -30,18 +36,13 @@ from gpms.services import ProjectService, EligibilityService, UMSIntegrationBrid
 
 
 def _is_student_user(user) -> bool:
-    """هل المستخدم طالب؟"""
-    if not user or not getattr(user, 'is_authenticated', False):
-        return False
-    ut_name = (getattr(getattr(user, 'fk_user_type', None), 'name_en', '') or '').lower()
-    ut_id = getattr(user, 'fk_user_type_id', None)
-    uname = (getattr(user, 'username', '') or '').lower()
-    return ut_id == 2 or ut_name == 'student' or uname.startswith('student')
+    """هل المستخدم طالب؟ (يعتمد على Core عبر GPMSAccessControl دون مطابقة اسم المستخدم)"""
+    return GPMSAccessControl.is_student_user(user)
 
 
 def _is_privileged_user(user) -> bool:
     """هل المستخدم مدير مركزي أو سوبريوزر؟"""
-    return getattr(user, 'is_superuser', False) or getattr(user, 'is_manager', False)
+    return GPMSAccessControl.is_privileged_user(user)
 
 
 class SuggestedProjectMVS(GPMSScopedMVS):
@@ -57,6 +58,8 @@ class SuggestedProjectMVS(GPMSScopedMVS):
     def get_queryset(self):
         qs = super(GPMSScopedMVS, self).get_queryset()
         user = getattr(self.request, 'user', None)
+        if not user or not getattr(user, 'is_authenticated', False):
+            return qs.none()
 
         # الزائر أو الطالب يرى فقط المشاريع المنشورة رسمياً (BR01 / BR33)
         if _is_student_user(user):
@@ -78,7 +81,7 @@ class SuggestedProjectMVS(GPMSScopedMVS):
         org = getattr(user, 'fk_organization', None)
         q_filter = Q(publication_status=PublicationStatusChoices.PUBLISHED, is_published=True) | Q(fk_created_by_id=user.id)
         if org:
-            q_filter |= Q(fk_created_by_org_id=org.id) | Q(universities__fk_branch_id=org.id)
+            q_filter |= Q(fk_created_by_org_id=org.id) | Q(universities__fk_branch_id=org.id, universities__is_deleted=False)
         return qs.filter(q_filter).distinct()
 
     @staticmethod
@@ -88,13 +91,55 @@ class SuggestedProjectMVS(GPMSScopedMVS):
             is_published=True,
         )
         qs = qs.filter(
-            Q(is_all_universities=True) | Q(universities__fk_branch_id=student_dto.branch_id)
+            Q(is_all_universities=True)
+            | Q(universities__fk_branch_id=student_dto.branch_id, universities__is_deleted=False)
         ).filter(
-            Q(is_all_specializations=True) | Q(specializations__fk_specialization_id=student_dto.specialization_id)
+            Q(is_all_specializations=True)
+            | Q(specializations__fk_specialization_id=student_dto.specialization_id, specializations__is_deleted=False)
         ).filter(
-            Q(is_all_levels=True) | Q(levels__level_number=student_dto.level_number)
+            Q(is_all_levels=True)
+            | Q(levels__level_number=student_dto.level_number, levels__is_deleted=False)
+        )
+        # P3: فحص توافق تخصص الطالب مع مسار المشروع (ProjectTrackSpecialization)
+        restricted_track_subq = ProjectTrackSpecialization.objects.filter(
+            fk_track_id=OuterRef('fk_track_id')
+        )
+        matching_track_spec_subq = ProjectTrackSpecialization.objects.filter(
+            fk_track_id=OuterRef('fk_track_id'),
+            fk_ums_specialization_id=student_dto.specialization_id,
+        )
+        qs = qs.annotate(
+            _has_track_spec_restriction=Exists(restricted_track_subq),
+            _matches_track_spec=Exists(matching_track_spec_subq),
+        ).filter(
+            Q(_has_track_spec_restriction=False) | Q(_matches_track_spec=True)
         )
         return qs.distinct()
+
+    def validate_destroy(self, instance):
+        """BR03: منع حذف مشروع منشور أو مرتبط بفرق غير محذوفة."""
+        user = self.request.user
+        if not GPMSAccessControl.is_central_actor(user):
+            GPMSAccessControl.require_roles(
+                user,
+                [
+                    GPMSRoleChoices.R01_ADMIN,
+                    GPMSRoleChoices.R02_MINISTRY,
+                    GPMSRoleChoices.R04_UNIVERSITY_ADMIN,
+                ],
+                'حذف المشاريع المقترحة محصور بالإدارة المركزية أو إدارة الجامعة.',
+            )
+            allowed_branches = GPMSAccessControl.get_user_branch_ids(user)
+            if not allowed_branches or (instance.fk_created_by_org_id and instance.fk_created_by_org_id not in allowed_branches):
+                raise PermissionDenied('لا يمكنك حذف مشروع يتبع لجامعة أخرى.')
+            if instance.publication_status == PublicationStatusChoices.PUBLISHED or instance.is_published:
+                raise PermissionDenied('لا يمكن حذف مشروع منشور إلا بواسطة الإدارة المركزية (BR03).')
+
+        has_teams = instance.teams.filter(is_deleted=False).exists()
+        if has_teams:
+            raise ValidationException(
+                'لا يمكن حذف مشروع مرتبط بفرق مشاريع قائمة (BR03).'
+            )
 
     def perform_create(self, serializer):
         data = dict(serializer.validated_data)
@@ -137,7 +182,7 @@ class SuggestedProjectMVS(GPMSScopedMVS):
         serializer.instance = instance
         return instance
 
-    @action(detail=False, methods=['get'], url_path='public-catalog')
+    @action(detail=False, methods=['get'], url_path='public-catalog', permission_classes=[AllowAny])
     def public_catalog(self, request):
         """دليل المشاريع المنشورة للزوار والطلاب (P02)"""
         qs = SuggestedProject.objects.filter(
@@ -297,6 +342,14 @@ class SuggestedProjectMVS(GPMSScopedMVS):
         )
 
 
+EXECUTED_PROJECT_EDITOR_ROLES = [
+    GPMSRoleChoices.R01_ADMIN,
+    GPMSRoleChoices.R02_MINISTRY,
+    GPMSRoleChoices.R04_UNIVERSITY_ADMIN,
+    GPMSRoleChoices.R05_DEPT_HEAD,
+]
+
+
 class ExecutedProjectMVS(GPMSScopedMVS):
     queryset = ExecutedProject.objects.filter(
         is_deleted=False
@@ -304,17 +357,44 @@ class ExecutedProjectMVS(GPMSScopedMVS):
     serializer_class = ExecutedProjectSerializer
     branch_lookup_field = 'fk_branch_id'
 
+    def _require_executed_editor(self, request):
+        GPMSAccessControl.require_roles(
+            request.user,
+            EXECUTED_PROJECT_EDITOR_ROLES,
+            'إدارة سجل المشاريع المنفذة محصورة بالإدارة المركزية أو إدارة الجامعة أو رئيس القسم فقط.',
+        )
+
+    @handle_exceptions
+    def create(self, request, *args, **kwargs):
+        self._require_executed_editor(request)
+        return super().create(request, *args, **kwargs)
+
+    @handle_exceptions
+    def update(self, request, *args, **kwargs):
+        self._require_executed_editor(request)
+        return super().update(request, *args, **kwargs)
+
+    @handle_exceptions
+    def partial_update(self, request, *args, **kwargs):
+        self._require_executed_editor(request)
+        return super().partial_update(request, *args, **kwargs)
+
+    def validate_destroy(self, instance):
+        self._require_executed_editor(self.request)
+
     def get_queryset(self):
         qs = super().get_queryset()
         user = getattr(self.request, 'user', None)
-        if _is_student_user(user) or not getattr(user, 'is_authenticated', False):
+        if not user or not getattr(user, 'is_authenticated', False):
+            return qs.none()
+        if _is_student_user(user):
             return ExecutedProject.objects.filter(
                 is_deleted=False,
                 status__in=[ExecutedProjectStatusChoices.ACTIVE, ExecutedProjectStatusChoices.COMPLETED],
             ).select_related('fk_branch', 'fk_suggested_project', 'fk_proposal', 'fk_team')
         return qs
 
-    @action(detail=False, methods=['get'], url_path='public-showcase')
+    @action(detail=False, methods=['get'], url_path='public-showcase', permission_classes=[AllowAny])
     def public_showcase(self, request):
         """معرض المشاريع المنفذة للزوار والطلاب (P03)"""
         qs = ExecutedProject.objects.filter(

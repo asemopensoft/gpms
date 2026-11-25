@@ -8,6 +8,7 @@ from gpms.models import (
     TeamDecisionLog,
     TeamJoinRequest,
     TeamWithdrawalRequest,
+    TeamInvitation,
 )
 from gpms.services import UMSIntegrationBridge
 
@@ -30,6 +31,29 @@ def _get_cached_employee_dto(serializer, employee_id: int):
         dto = UMSIntegrationBridge.get_employee_by_id(employee_id)
         cache[employee_id] = dto
     return cache.get(employee_id)
+
+
+def _get_current_user_student_id(serializer):
+    """استرجاع معرف الطالب للمستخدم الحالي مع التخزين المؤقت على مستوى الطلب لتفادي N+1."""
+    if '_current_user_student_id' in serializer.context:
+        return serializer.context['_current_user_student_id']
+    request = serializer.context.get('request')
+    user = getattr(request, 'user', None) if request else None
+    student_id = None
+    if user and getattr(user, 'is_authenticated', False):
+        dto = UMSIntegrationBridge.get_student_by_user(user)
+        if dto:
+            student_id = dto.student_id
+    serializer.context['_current_user_student_id'] = student_id
+    return student_id
+
+
+def _get_active_members_from_team(obj):
+    """قراءة الأعضاء النشطين من العلاقة المحملة مسبقاً دون استعلامات إضافية."""
+    return [
+        m for m in obj.members.all()
+        if not m.is_deleted and m.status == 1
+    ]
 
 
 class TeamMemberSerializer(GPMSBaseSerializer):
@@ -73,8 +97,8 @@ class TeamMemberSerializer(GPMSBaseSerializer):
 
 
 class ProjectTeamListSerializer(GPMSBaseSerializer):
-    active_members_count = serializers.IntegerField(read_only=True)
-    is_full = serializers.BooleanField(read_only=True)
+    active_members_count = serializers.SerializerMethodField(read_only=True)
+    is_full = serializers.SerializerMethodField(read_only=True)
     project_title = serializers.CharField(source='fk_project.title', read_only=True, default='')
     project_number = serializers.CharField(source='fk_project.number', read_only=True, default='')
     branch_name = serializers.CharField(source='fk_branch.name_ar', read_only=True, default='الجامعة')
@@ -83,6 +107,9 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
     status_label = serializers.CharField(source='get_status_display', read_only=True)
     supervisor_name = serializers.SerializerMethodField(read_only=True)
     representative_name = serializers.SerializerMethodField(read_only=True)
+    is_current_user_member = serializers.SerializerMethodField(read_only=True)
+    is_current_user_representative = serializers.SerializerMethodField(read_only=True)
+    has_proposal = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = ProjectTeam
@@ -92,8 +119,15 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
             'fk_academic_year_id', 'academic_year_name', 'status', 'status_label',
             'capacity_snapshot', 'min_size_at_creation', 'active_members_count', 'is_full',
             'fk_supervisor_employee_id', 'supervisor_name', 'representative_name',
+            'is_current_user_member', 'is_current_user_representative', 'has_proposal',
             'requires_policy_review', 'decision_reason', 'approved_at', 'created_at',
         ]
+
+    def get_active_members_count(self, obj):
+        return len(_get_active_members_from_team(obj))
+
+    def get_is_full(self, obj):
+        return len(_get_active_members_from_team(obj)) >= (obj.capacity_snapshot or 0)
 
     def get_section_name(self, obj):
         if obj.fk_section_id:
@@ -113,17 +147,39 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
         return _('بانتظار التعيين')
 
     def get_representative_name(self, obj):
-        rep = obj.members.filter(is_representative=True, is_deleted=False).first()
+        rep = next((m for m in _get_active_members_from_team(obj) if m.is_representative), None)
         if rep:
             dto = _get_cached_student_dto(self, rep.fk_student_id)
             return dto.full_name_ar if dto else f"#{rep.fk_student_id}"
         return _('غير محدد')
 
+    def get_is_current_user_member(self, obj):
+        student_id = _get_current_user_student_id(self)
+        if not student_id:
+            return False
+        return any(m.fk_student_id == student_id for m in _get_active_members_from_team(obj))
+
+    def get_is_current_user_representative(self, obj):
+        student_id = _get_current_user_student_id(self)
+        if not student_id:
+            return False
+        return any(
+            m.fk_student_id == student_id and m.is_representative
+            for m in _get_active_members_from_team(obj)
+        )
+
+    def get_has_proposal(self, obj):
+        try:
+            prop = obj.proposal
+            return bool(prop and not prop.is_deleted)
+        except Exception:
+            return False
+
 
 class ProjectTeamSerializer(GPMSBaseSerializer):
-    members = TeamMemberSerializer(many=True, read_only=True)
-    active_members_count = serializers.IntegerField(read_only=True)
-    is_full = serializers.BooleanField(read_only=True)
+    members = serializers.SerializerMethodField(read_only=True)
+    active_members_count = serializers.SerializerMethodField(read_only=True)
+    is_full = serializers.SerializerMethodField(read_only=True)
     project_title = serializers.CharField(source='fk_project.title', read_only=True, default='')
     project_number = serializers.CharField(source='fk_project.number', read_only=True, default='')
     branch_name = serializers.CharField(source='fk_branch.name_ar', read_only=True, default='الجامعة')
@@ -132,7 +188,19 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
     status_label = serializers.CharField(source='get_status_display', read_only=True)
     supervisor_name = serializers.SerializerMethodField(read_only=True)
     representative_name = serializers.SerializerMethodField(read_only=True)
+    is_current_user_member = serializers.SerializerMethodField(read_only=True)
+    is_current_user_representative = serializers.SerializerMethodField(read_only=True)
+    has_proposal = serializers.SerializerMethodField(read_only=True)
     candidate_sections = serializers.SerializerMethodField(read_only=True)
+
+    SYSTEM_LOCKED_UPDATE_FIELDS = (
+        'fk_branch',
+        'fk_section_id',
+        'fk_academic_year_id',
+        'min_size_at_creation',
+        'capacity_snapshot',
+        'requires_policy_review',
+    )
 
     class Meta:
         model = ProjectTeam
@@ -153,6 +221,39 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
             'capacity_snapshot':  {'required': False},
         }
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.instance is not None:
+            request = self.context.get('request')
+            user = getattr(request, 'user', None) if request else None
+            from gpms.permissions import GPMSAccessControl
+            if not user or not GPMSAccessControl.is_central_actor(user):
+                for fname in self.SYSTEM_LOCKED_UPDATE_FIELDS:
+                    if fname in fields:
+                        fields[fname].read_only = True
+        return fields
+
+    def get_members(self, obj):
+        active_and_valid = [
+            m for m in obj.members.all()
+            if not getattr(m, 'is_deleted', False)
+        ]
+        active_and_valid.sort(
+            key=lambda m: (
+                0 if m.status == 1 else 1,
+                0 if m.is_representative else 1,
+                str(m.joined_at or ''),
+                m.id or 0,
+            )
+        )
+        return TeamMemberSerializer(active_and_valid, many=True, context=self.context).data
+
+    def get_active_members_count(self, obj):
+        return len(_get_active_members_from_team(obj))
+
+    def get_is_full(self, obj):
+        return len(_get_active_members_from_team(obj)) >= (obj.capacity_snapshot or 0)
+
     def get_section_name(self, obj):
         if obj.fk_section_id:
             sec_map = UMSIntegrationBridge.get_sections_map([obj.fk_section_id])
@@ -171,11 +272,33 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
         return _('بانتظار التعيين')
 
     def get_representative_name(self, obj):
-        rep = obj.members.filter(is_representative=True, is_deleted=False).first()
+        rep = next((m for m in _get_active_members_from_team(obj) if m.is_representative), None)
         if rep:
             dto = _get_cached_student_dto(self, rep.fk_student_id)
             return dto.full_name_ar if dto else f"#{rep.fk_student_id}"
         return _('غير محدد')
+
+    def get_is_current_user_member(self, obj):
+        student_id = _get_current_user_student_id(self)
+        if not student_id:
+            return False
+        return any(m.fk_student_id == student_id for m in _get_active_members_from_team(obj))
+
+    def get_is_current_user_representative(self, obj):
+        student_id = _get_current_user_student_id(self)
+        if not student_id:
+            return False
+        return any(
+            m.fk_student_id == student_id and m.is_representative
+            for m in _get_active_members_from_team(obj)
+        )
+
+    def get_has_proposal(self, obj):
+        try:
+            prop = obj.proposal
+            return bool(prop and not prop.is_deleted)
+        except Exception:
+            return False
 
     def get_candidate_sections(self, obj):
         """إرجاع الأقسام العلمية الممثلة في أعضاء الفريق النشطين (لدعم BR16 في الواجهة)"""
@@ -221,6 +344,8 @@ class TeamJoinRequestSerializer(GPMSBaseSerializer):
     project_title = serializers.CharField(source='fk_team.fk_project.title', read_only=True, default='')
     status_label = serializers.CharField(source='get_status_display', read_only=True)
     reviewer_name = serializers.SerializerMethodField(read_only=True)
+    queue_position = serializers.SerializerMethodField(read_only=True)
+    is_next_in_queue = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = TeamJoinRequest
@@ -236,6 +361,30 @@ class TeamJoinRequestSerializer(GPMSBaseSerializer):
             'fk_student_id': {'required': False},
             'fk_student_batch_id': {'required': False},
         }
+
+    def _get_team_pending_queue_ids(self, team_id):
+        cache = self.context.setdefault('_join_queue_cache', {})
+        if team_id not in cache:
+            cache[team_id] = list(
+                TeamJoinRequest.objects.filter(
+                    fk_team_id=team_id,
+                    status=1,
+                    is_deleted=False,
+                ).order_by('submitted_at', 'id').values_list('id', flat=True)
+            )
+        return cache[team_id]
+
+    def get_queue_position(self, obj):
+        if obj.status != 1:
+            return None
+        ids = self._get_team_pending_queue_ids(obj.fk_team_id)
+        try:
+            return ids.index(obj.id) + 1
+        except ValueError:
+            return None
+
+    def get_is_next_in_queue(self, obj):
+        return self.get_queue_position(obj) == 1
 
     def get_student_name(self, obj):
         dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
@@ -306,3 +455,38 @@ class TeamWithdrawalRequestSerializer(GPMSBaseSerializer):
         if obj.fk_reviewed_by:
             return UMSIntegrationBridge.format_user_name(obj.fk_reviewed_by)
         return ''
+
+
+class TeamInvitationSerializer(GPMSBaseSerializer):
+    invited_student_name = serializers.SerializerMethodField(read_only=True)
+    invited_student_academic_no = serializers.SerializerMethodField(read_only=True)
+    invited_by_name = serializers.SerializerMethodField(read_only=True)
+    team_label = serializers.SerializerMethodField(read_only=True)
+    project_title = serializers.CharField(source='fk_team.fk_project.title', read_only=True, default='')
+    status_label = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = TeamInvitation
+        fields = '__all__'
+        read_only_fields = ['fk_invited_by', 'status', 'responded_at']
+
+    def get_invited_student_name(self, obj):
+        dto = _get_cached_student_dto(self, getattr(obj, 'fk_invited_student_id', None))
+        return dto.full_name_ar if dto else f"طالب #{obj.fk_invited_student_id}"
+
+    def get_invited_student_academic_no(self, obj):
+        dto = _get_cached_student_dto(self, getattr(obj, 'fk_invited_student_id', None))
+        return dto.academic_no if dto else str(getattr(obj, 'fk_invited_student_id', ''))
+
+    def get_invited_by_name(self, obj):
+        if obj.fk_invited_by:
+            return UMSIntegrationBridge.format_user_name(obj.fk_invited_by)
+        return ''
+
+    def get_team_label(self, obj):
+        team = getattr(obj, 'fk_team', None)
+        if team:
+            proj_title = getattr(team.fk_project, 'title', '')
+            return f"فريق #{team.id} ({proj_title})" if proj_title else f"فريق #{team.id}"
+        return "فريق غير محدد"
+

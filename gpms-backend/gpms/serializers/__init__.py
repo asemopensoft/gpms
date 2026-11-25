@@ -22,6 +22,7 @@ from .teams import (
     TeamJoinRequestSerializer,
     TeamWithdrawalRequestSerializer,
     TeamDecisionLogSerializer,
+    TeamInvitationSerializer,
 )
 from .proposals import (
     StudentSuggestionSerializer,
@@ -55,6 +56,21 @@ from .content import (
 )
 from .roles import UserRoleAssignmentSerializer
 from .classifications_ext import ProjectTrackSpecializationSerializer
+from .defense import (
+    DefenseCommitteeSerializer,
+    DefenseCommitteeMemberSerializer,
+    DefenseSessionSerializer,
+)
+from .grading import (
+    GradeSchemeSerializer,
+    TeamGradeRecordSerializer,
+    StudentIndividualGradeSerializer,
+)
+from .supervision import (
+    SupervisionMeetingSerializer,
+    MeetingAttendanceSerializer,
+)
+from .notifications import GPMSNotificationSerializer
 
 __all__ = [
     'OutputTypeSerializer',
@@ -73,6 +89,7 @@ __all__ = [
     'TeamJoinRequestSerializer',
     'TeamWithdrawalRequestSerializer',
     'TeamDecisionLogSerializer',
+    'TeamInvitationSerializer',
     'StudentSuggestionSerializer',
     'StudentProposalSerializer',
     'ProposalVersionSerializer',
@@ -97,4 +114,13 @@ __all__ = [
     'EcosystemNodeSerializer',
     'UserRoleAssignmentSerializer',
     'ProjectTrackSpecializationSerializer',
+    'DefenseCommitteeSerializer',
+    'DefenseCommitteeMemberSerializer',
+    'DefenseSessionSerializer',
+    'GradeSchemeSerializer',
+    'TeamGradeRecordSerializer',
+    'StudentIndividualGradeSerializer',
+    'SupervisionMeetingSerializer',
+    'MeetingAttendanceSerializer',
+    'GPMSNotificationSerializer',
 ]
