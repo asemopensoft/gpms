@@ -154,6 +154,11 @@ class SettingsService:
                         val = int(str(raw_year).split('/')[0].strip())
                     except (TypeError, ValueError):
                         val = None
+        if val is None:
+            from .ums_bridge import UMSIntegrationBridge
+            ums_year_id = UMSIntegrationBridge.get_current_academic_year_from_ums()
+            if ums_year_id is not None:
+                return int(ums_year_id)
         try:
             return int(val) if val is not None else fallback_year
         except (TypeError, ValueError):

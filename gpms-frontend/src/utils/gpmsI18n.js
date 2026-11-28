@@ -2,7 +2,7 @@
  * GPMS Bilingual Localization, Formatting, Access & Notification Helpers
  * اختيار الحقول الثنائية اللغة وتوحيد التواريخ وفحص صلاحيات OpenSoft Core والتنبيهات الموحّدة.
  */
-import { useToastStore } from "@/store/toastStore";
+import { useToastStore } from "@/shared-project-v4/chating/store/toastStore";
 
 export function pickLocalized(item, baseField = "name", locale = "ar") {
   if (!item || typeof item !== "object") return "";

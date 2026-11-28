@@ -2,7 +2,7 @@
   <div class="grading-evaluation-view gpms-page" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
     <GPMSPageHeader
       :title="$t('gpms.grading.title')"
-      :description="$t('gpms.grading.description')"
+      :description="roleResolved ? (isStudentUser ? $t('gpms.grading.studentDescription') : $t('gpms.grading.description')) : ''"
       icon="mdi-medal-outline"
       show-refresh
       :loading="loading"
@@ -10,7 +10,7 @@
     >
       <template #actions>
         <v-btn
-          v-if="!isStudentUser && activeTab === 'grades'"
+          v-if="roleResolved && !isStudentUser && activeTab === 'grades'"
           variant="tonal"
           color="secondary"
           prepend-icon="mdi-printer-outline"
@@ -22,7 +22,7 @@
           {{ $t('gpms.grading.printBtn') }}
         </v-btn>
         <v-btn
-          v-if="canGrade && activeTab === 'grades'"
+          v-if="roleResolved && canGrade && activeTab === 'grades'"
           color="primary"
           variant="flat"
           prepend-icon="mdi-plus"
@@ -34,7 +34,7 @@
           {{ $t('gpms.grading.createTeamGradeBtn') }}
         </v-btn>
         <v-btn
-          v-if="canManageSchemes && activeTab === 'schemes'"
+          v-if="roleResolved && canManageSchemes && activeTab === 'schemes'"
           color="primary"
           variant="flat"
           prepend-icon="mdi-scale-balance"
@@ -48,7 +48,7 @@
       </template>
 
       <v-tabs
-        v-if="!isStudentUser"
+        v-if="roleResolved && !isStudentUser"
         v-model="activeTab"
         color="primary"
         align-tabs="start"
@@ -794,6 +794,7 @@ export default {
       teams: [],
       drafts: {},
       roleCodes: [],
+      roleResolved: false,
       isStudentUser: false,
       dialogError: "",
       createGradeDialog: false,
@@ -978,6 +979,7 @@ export default {
           this.roleCodes = lookData.current_user?.role_codes || [];
           this.isStudentUser = !!lookData.current_user?.student_profile && !lookData.current_user?.is_central;
         }
+        this.roleResolved = true;
 
         if (this.isStudentUser) {
           const sgRes = await shared.api.get("gpms/student-grade/");

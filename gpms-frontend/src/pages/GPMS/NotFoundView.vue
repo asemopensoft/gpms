@@ -58,7 +58,7 @@ const authStore = shared.useAuthStore();
 
 function goHome() {
   if (hasCoreScreenAccess(router, authStore, state, "gpms-dashboard")) {
-    router.push({ name: "dash-board" });
+    router.push({ name: router.hasRoute("gpms-dashboard") ? "gpms-dashboard" : "dash-board" });
     return;
   }
   if (hasCoreScreenAccess(router, authStore, state, "gpms-student-portal")) {

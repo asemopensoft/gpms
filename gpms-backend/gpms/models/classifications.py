@@ -133,7 +133,7 @@ class Tag(SoftDeleteModel, ExIdModel):
         ]
 
 
-class ProjectTrackSpecialization(models.Model):
+class ProjectTrackSpecialization(ExIdModel):
     """
     P3: ربط M2M بين المسار والتخصصات الجامعية (UMS)
 

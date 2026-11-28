@@ -1,0 +1,4318 @@
+{
+  "screens": [
+    {
+      "route": "gpms-dashboard",
+      "path": "gpms/dashboard",
+      "component": "DashBoard",
+      "view": "GPMSDashboardAPIView",
+      "name_ar": "لوحة متابعة المشاريع",
+      "name_en": "Projects Dashboard",
+      "icon": "mdi-view-dashboard-outline",
+      "screen_type": 1,
+      "parent_route": null,
+      "back_end_link": "gpms/dashboard/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-projects-group",
+      "path": "gpms/projects-group",
+      "component": null,
+      "view": null,
+      "name_ar": "إدارة المشاريع",
+      "name_en": "Projects Management",
+      "icon": "mdi-folder-outline",
+      "screen_type": 3,
+      "parent_route": null,
+      "back_end_link": null,
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 3
+    },
+    {
+      "route": "gpms-suggested-projects",
+      "path": "gpms/suggested-projects",
+      "component": "SuggestedProjectsView",
+      "view": "SuggestedProjectMVS",
+      "name_ar": "المشاريع المقترحة",
+      "name_en": "Suggested Projects",
+      "icon": "mdi-folder-text-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-projects-group",
+      "back_end_link": "gpms/suggested-project/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-executed-projects",
+      "path": "gpms/executed-projects",
+      "component": "ExecutedProjectsView",
+      "view": "ExecutedProjectMVS",
+      "name_ar": "المشاريع المنفذة والأرشيف",
+      "name_en": "Executed Projects Archive",
+      "icon": "mdi-archive-check-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-projects-group",
+      "back_end_link": "gpms/executed-project/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 5
+    },
+    {
+      "route": "gpms-teams-group",
+      "path": "gpms/teams-group",
+      "component": null,
+      "view": null,
+      "name_ar": "إدارة الفرق والطلاب",
+      "name_en": "Teams & Students",
+      "icon": "mdi-account-group-outline",
+      "screen_type": 3,
+      "parent_route": null,
+      "back_end_link": null,
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-teams",
+      "path": "gpms/teams",
+      "component": "TeamsManagementView",
+      "view": "ProjectTeamMVS",
+      "name_ar": "فرق المشاريع",
+      "name_en": "Project Teams",
+      "icon": "mdi-account-group",
+      "screen_type": 1,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/team/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-team-members",
+      "path": "gpms/team-members",
+      "component": null,
+      "view": "TeamMemberMVS",
+      "name_ar": "أعضاء الفرق",
+      "name_en": "Team Members",
+      "icon": "mdi-account-multiple-check-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/team-member/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-join-requests",
+      "path": "gpms/join-requests",
+      "component": "TeamJoinRequestsView",
+      "view": "TeamJoinRequestMVS",
+      "name_ar": "طلبات الانضمام والانسحاب",
+      "name_en": "Join & Withdrawal Requests",
+      "icon": "mdi-account-plus-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/join-request/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 3
+    },
+    {
+      "route": "gpms-withdrawal-requests",
+      "path": "gpms/withdrawal-requests",
+      "component": "TeamWithdrawalRequestsView",
+      "view": "TeamWithdrawalRequestMVS",
+      "name_ar": "طلبات الانسحاب",
+      "name_en": "Withdrawal Requests",
+      "icon": "mdi-account-minus-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/withdrawal-request/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-team-decisions",
+      "path": "gpms/team-decisions",
+      "component": null,
+      "view": "TeamDecisionLogMVS",
+      "name_ar": "سجل قرارات الفرق",
+      "name_en": "Team Decisions Log",
+      "icon": "mdi-clipboard-list-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/team-decision-log/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 11
+    },
+    {
+      "route": "gpms-proposals-group",
+      "path": "gpms/proposals-group",
+      "component": null,
+      "view": null,
+      "name_ar": "أفكار وخطط المشاريع",
+      "name_en": "Proposals & Ideas",
+      "icon": "mdi-file-document-edit-outline",
+      "screen_type": 3,
+      "parent_route": null,
+      "back_end_link": null,
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 5
+    },
+    {
+      "route": "gpms-student-suggestions",
+      "path": "gpms/student-suggestions",
+      "component": "StudentIdeasWorkspaceView",
+      "view": "StudentSuggestionMVS",
+      "name_ar": "مقترحات أفكار الطلاب",
+      "name_en": "Student Project Ideas",
+      "icon": "mdi-lightbulb-on-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-proposals-group",
+      "back_end_link": "gpms/student-suggestion/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-proposals",
+      "path": "gpms/proposals",
+      "component": "ProposalReviewWorkflowView",
+      "view": "StudentProposalMVS",
+      "name_ar": "خطط المشاريع",
+      "name_en": "Project Proposals",
+      "icon": "mdi-file-document-check-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-proposals-group",
+      "back_end_link": "gpms/proposal/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-proposal-versions",
+      "path": "gpms/proposal-versions",
+      "component": "ProposalVersionsHistoryView",
+      "view": "ProposalVersionMVS",
+      "name_ar": "نسخ ومراجعات خطط المشاريع",
+      "name_en": "Proposal Review Versions",
+      "icon": "mdi-history",
+      "screen_type": 2,
+      "parent_route": "gpms-proposals-group",
+      "back_end_link": "gpms/proposal-version/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 12
+    },
+    {
+      "route": "gpms-guide-group",
+      "path": "gpms/guide-group",
+      "component": null,
+      "view": null,
+      "name_ar": "الإرشاد والتقييم الأكاديمي",
+      "name_en": "Academic Guide & Evaluation",
+      "icon": "mdi-school-outline",
+      "screen_type": 3,
+      "parent_route": null,
+      "back_end_link": null,
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 6
+    },
+    {
+      "route": "gpms-journey-steps",
+      "path": "gpms/journey-steps",
+      "component": "AcademicJourneyStepperView",
+      "view": "JourneyStepMVS",
+      "name_ar": "رحلة الطالب الأكاديمية",
+      "name_en": "Student Journey Steps",
+      "icon": "mdi-map-marker-path",
+      "screen_type": 1,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/journey-step/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-criteria-sets",
+      "path": "gpms/criteria-sets",
+      "component": "EvaluationCriteriaSetsView",
+      "view": "CriteriaSetMVS",
+      "name_ar": "مجموعات معايير التقييم",
+      "name_en": "Evaluation Criteria Sets",
+      "icon": "mdi-format-list-checks",
+      "screen_type": 1,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/criteria-set/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-selection-criteria",
+      "path": "gpms/selection-criteria",
+      "component": "SelectionCriteriaRubricView",
+      "view": "SelectionCriterionMVS",
+      "name_ar": "معايير الاختيار والمفاضلة",
+      "name_en": "Selection Criteria",
+      "icon": "mdi-scale-balance",
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/selection-criterion/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 3
+    },
+    {
+      "route": "gpms-roadmap-templates",
+      "path": "gpms/roadmap-templates",
+      "component": null,
+      "view": "RoadmapTemplateMVS",
+      "name_ar": "قوالب خارطة التطور",
+      "name_en": "Roadmap Templates",
+      "icon": "mdi-timeline-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/roadmap-template/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-yearly-roadmaps",
+      "path": "gpms/yearly-roadmaps",
+      "component": "YearlyRoadmapGanttView",
+      "view": "YearlyRoadmapMVS",
+      "name_ar": "الخارطة السنوية للجامعة",
+      "name_en": "Yearly Roadmaps",
+      "icon": "mdi-calendar-range",
+      "screen_type": 1,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/yearly-roadmap/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 5
+    },
+    {
+      "route": "gpms-shared-services",
+      "path": "gpms/shared-services",
+      "component": null,
+      "view": "SharedServiceMVS",
+      "name_ar": "الخدمات والموارد المشتركة",
+      "name_en": "Shared Services",
+      "icon": "mdi-share-variant-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/shared-service/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 22
+    },
+    {
+      "route": "gpms-classifications-group",
+      "path": "gpms/classifications-group",
+      "component": null,
+      "view": null,
+      "name_ar": "التصنيفات الديناميكية",
+      "name_en": "Dynamic Classifications",
+      "icon": "mdi-tag-multiple-outline",
+      "screen_type": 3,
+      "parent_route": null,
+      "back_end_link": null,
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 7
+    },
+    {
+      "route": "gpms-output-types",
+      "path": "gpms/output-types",
+      "component": null,
+      "view": "OutputTypeMVS",
+      "name_ar": "أنواع المخرجات",
+      "name_en": "Output Types",
+      "icon": "mdi-shape-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-classifications-group",
+      "back_end_link": "gpms/output-type/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-project-tracks",
+      "path": "gpms/project-tracks",
+      "component": null,
+      "view": "ProjectTrackMVS",
+      "name_ar": "مسارات المشاريع",
+      "name_en": "Project Tracks",
+      "icon": "mdi-transit-connection-variant",
+      "screen_type": 1,
+      "parent_route": "gpms-classifications-group",
+      "back_end_link": "gpms/project-track/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-difficulty-levels",
+      "path": "gpms/difficulty-levels",
+      "component": null,
+      "view": "DifficultyLevelMVS",
+      "name_ar": "مستويات الصعوبة",
+      "name_en": "Difficulty Levels",
+      "icon": "mdi-speedometer",
+      "screen_type": 1,
+      "parent_route": "gpms-classifications-group",
+      "back_end_link": "gpms/difficulty-level/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 3
+    },
+    {
+      "route": "gpms-target-sectors",
+      "path": "gpms/target-sectors",
+      "component": null,
+      "view": "TargetSectorMVS",
+      "name_ar": "القطاعات المستهدفة",
+      "name_en": "Target Sectors",
+      "icon": "mdi-domain",
+      "screen_type": 1,
+      "parent_route": "gpms-classifications-group",
+      "back_end_link": "gpms/target-sector/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-tags",
+      "path": "gpms/tags",
+      "component": null,
+      "view": "TagMVS",
+      "name_ar": "الوسوم والكلمات المفتاحية",
+      "name_en": "Tags",
+      "icon": "mdi-tag-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-classifications-group",
+      "back_end_link": "gpms/tag/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 20
+    },
+    {
+      "route": "gpms-settings-group",
+      "path": "gpms/settings-group",
+      "component": null,
+      "view": null,
+      "name_ar": "إعدادات المنظومة والتدقيق",
+      "name_en": "System Settings & Audit",
+      "icon": "mdi-cog-outline",
+      "screen_type": 3,
+      "parent_route": null,
+      "back_end_link": null,
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 12
+    },
+    {
+      "route": "gpms-faqs",
+      "path": "gpms/faqs",
+      "component": "FAQAccordionView",
+      "view": "FAQMVS",
+      "name_ar": "الأسئلة الشائعة",
+      "name_en": "FAQs",
+      "icon": "mdi-frequently-asked-questions",
+      "screen_type": 1,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/faq/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 5
+    },
+    {
+      "route": "gpms-system-settings",
+      "path": "gpms/system-settings",
+      "component": "SystemSettingsView",
+      "view": "SystemSettingMVS",
+      "name_ar": "إعدادات وضوابط المنظومة",
+      "name_en": "GPMS General Settings",
+      "icon": "mdi-tune-vertical",
+      "screen_type": 1,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": "gpms/system-setting/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-audit-logs",
+      "path": "gpms/audit-logs",
+      "component": "AuditLogStreamView",
+      "view": "AuditLogMVS",
+      "name_ar": "سجل التدقيق والأمان",
+      "name_en": "Audit & Security Logs",
+      "icon": "mdi-shield-check-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": "gpms/audit-log/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 14
+    },
+    {
+      "route": "gpms-users",
+      "path": "gpms/users",
+      "component": "UserView",
+      "view": "UserMVS",
+      "name_ar": "إدارة المستخدمين",
+      "name_en": "User Management",
+      "icon": "mdi-account-multiple-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": "user-manager/users/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-user-types",
+      "path": "gpms/user-types",
+      "component": "TypeUserView",
+      "view": "UserTypeMVS",
+      "name_ar": "أنواع المستخدمين",
+      "name_en": "User Types",
+      "icon": "mdi-account-cog-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": "user-manager/user-type/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-student-portal",
+      "path": "gpms/student-portal",
+      "component": "StudentPortalHubView",
+      "view": null,
+      "name_ar": "بوابة الطالب والأهلية الأكاديمية",
+      "name_en": "Student Portal & Eligibility Hub",
+      "icon": "mdi-compass-outline",
+      "screen_type": 1,
+      "parent_route": null,
+      "back_end_link": "gpms/suggested-project/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-proposal-reviews",
+      "path": null,
+      "component": null,
+      "view": "ProposalReviewMVS",
+      "name_ar": "مراجعات المقترحات",
+      "name_en": "Proposal Reviews",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-proposals-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-master-roadmap-phases",
+      "path": null,
+      "component": null,
+      "view": "MasterRoadmapPhaseMVS",
+      "name_ar": "مراحل الخارطة الرئيسية",
+      "name_en": "Master Roadmap Phases",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-yearly-roadmap-phases",
+      "path": null,
+      "component": null,
+      "view": "YearlyRoadmapPhaseMVS",
+      "name_ar": "مراحل الخارطة السنوية",
+      "name_en": "Yearly Roadmap Phases",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-team-progress-updates",
+      "path": null,
+      "component": null,
+      "view": "TeamProgressUpdateMVS",
+      "name_ar": "تحديثات تقدم الفريق",
+      "name_en": "Team Progress Updates",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 5
+    },
+    {
+      "route": "gpms-track-specializations",
+      "path": null,
+      "component": null,
+      "view": "ProjectTrackSpecializationMVS",
+      "name_ar": "تخصصات المسارات",
+      "name_en": "Track Specializations",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-classifications-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 3
+    },
+    {
+      "route": "gpms-faq-categories",
+      "path": null,
+      "component": null,
+      "view": "FAQCategoryMVS",
+      "name_ar": "تصنيفات الأسئلة الشائعة",
+      "name_en": "FAQ Categories",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-content-pages",
+      "path": null,
+      "component": null,
+      "view": "ContentPageMVS",
+      "name_ar": "صفحات المحتوى",
+      "name_en": "Content Pages",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 3
+    },
+    {
+      "route": "gpms-announcements",
+      "path": null,
+      "component": null,
+      "view": "AnnouncementMVS",
+      "name_ar": "الإعلانات",
+      "name_en": "Announcements",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-contact-inquiries",
+      "path": null,
+      "component": null,
+      "view": "ContactInquiryMVS",
+      "name_ar": "الاستفسارات",
+      "name_en": "Contact Inquiries",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 6
+    },
+    {
+      "route": "gpms-ecosystem-nodes",
+      "path": null,
+      "component": null,
+      "view": "EcosystemNodeMVS",
+      "name_ar": "العقد المؤسسي",
+      "name_en": "Ecosystem Nodes",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 8
+    },
+    {
+      "route": "gpms-user-role-assignments",
+      "path": null,
+      "component": null,
+      "view": "UserRoleAssignmentMVS",
+      "name_ar": "تعيينات الأدوار",
+      "name_en": "User Role Assignments",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-ums-lookups",
+      "path": null,
+      "component": null,
+      "view": "UMSLookupsAPIView",
+      "name_ar": "بيانات UMS المرجعية",
+      "name_en": "UMS Lookups",
+      "icon": null,
+      "screen_type": 2,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": null,
+      "for_admin": false,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 0
+    },
+    {
+      "route": "gpms-groups",
+      "path": "gpms/groups",
+      "component": "GroupsUserView",
+      "view": "GroupMVS",
+      "name_ar": "مجموعات وصلاحيات المستخدمين",
+      "name_en": "User Groups & Permissions",
+      "icon": "mdi-shield-account-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": "user-manager/groups/",
+      "for_admin": true,
+      "for_ministry": false,
+      "for_company": true,
+      "for_college": true,
+      "order": 1
+    },
+    {
+      "route": "gpms-supervision-meetings",
+      "path": "gpms/supervision-meetings",
+      "component": "SupervisionMeetingsView",
+      "view": "SupervisionMeetingMVS",
+      "name_ar": "اجتماعات الإشراف والمتابعة",
+      "name_en": "Supervision Meetings",
+      "icon": "mdi-calendar-account",
+      "screen_type": 1,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/supervision-meeting/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 4
+    },
+    {
+      "route": "gpms-defense",
+      "path": "gpms/defense",
+      "component": "DefenseManagementView",
+      "view": "DefenseSessionMVS",
+      "name_ar": "لجان وجلسات المناقشة",
+      "name_en": "Defense Committees & Sessions",
+      "icon": "mdi-account-tie-voice",
+      "screen_type": 1,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/defense-session/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 6
+    },
+    {
+      "route": "gpms-grading",
+      "path": "gpms/grading",
+      "component": "GradingEvaluationView",
+      "view": "TeamGradeRecordMVS",
+      "name_ar": "التقييم والدرجات النهائية",
+      "name_en": "Grading & Evaluation",
+      "icon": "mdi-medal-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/team-grade/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 7
+    },
+    {
+      "route": "gpms-reports",
+      "path": "gpms/reports",
+      "component": "GPMSReportsView",
+      "view": "GPMSReportsSummaryAPIView",
+      "name_ar": "التقارير الرسمية والإحصائيات",
+      "name_en": "Official Reports",
+      "icon": "mdi-chart-box-outline",
+      "screen_type": 1,
+      "parent_route": "gpms-projects-group",
+      "back_end_link": "gpms/reports/summary/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 6
+    },
+    {
+      "route": "gpms-content-hub",
+      "path": "gpms/content-hub",
+      "component": "GPMSContentHubView",
+      "view": null,
+      "name_ar": "مركز المحتوى والخدمات",
+      "name_en": "Content & Services Hub",
+      "icon": "mdi-bulletin-board",
+      "screen_type": 1,
+      "parent_route": "gpms-settings-group",
+      "back_end_link": "gpms/announcement/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 5
+    },
+    {
+      "route": "gpms-notifications",
+      "path": "gpms/notifications",
+      "component": "NotificationsInboxView",
+      "view": "GPMSNotificationMVS",
+      "name_ar": "مركز الإشعارات",
+      "name_en": "Notifications Inbox",
+      "icon": "mdi-bell-outline",
+      "screen_type": 1,
+      "parent_route": null,
+      "back_end_link": "gpms/notification/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 2
+    },
+    {
+      "route": "gpms-team-invitations",
+      "path": "gpms/team-invitations",
+      "component": null,
+      "view": "TeamInvitationMVS",
+      "name_ar": "دعوات الانضمام للفرق",
+      "name_en": "Team Invitations",
+      "icon": "mdi-email-fast-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-teams-group",
+      "back_end_link": "gpms/team-invitation/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 12
+    },
+    {
+      "route": "gpms-defense-committees",
+      "path": "gpms/defense-committees",
+      "component": null,
+      "view": "DefenseCommitteeMVS",
+      "name_ar": "لجان المناقشة",
+      "name_en": "Defense Committees",
+      "icon": "mdi-account-group-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/defense-committee/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 23
+    },
+    {
+      "route": "gpms-grade-schemes",
+      "path": "gpms/grade-schemes",
+      "component": null,
+      "view": "GradeSchemeMVS",
+      "name_ar": "مخططات توزيع الدرجات",
+      "name_en": "Grade Schemes",
+      "icon": "mdi-scale-balance",
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/grade-scheme/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 24
+    },
+    {
+      "route": "gpms-student-grades",
+      "path": "gpms/student-grades",
+      "component": null,
+      "view": "StudentIndividualGradeMVS",
+      "name_ar": "درجات الطلاب الفردية",
+      "name_en": "Student Individual Grades",
+      "icon": "mdi-certificate-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-guide-group",
+      "back_end_link": "gpms/student-grade/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 25
+    },
+    {
+      "route": "gpms-reports-export",
+      "path": "gpms/reports/export",
+      "component": null,
+      "view": "GPMSReportsExportCSVAPIView",
+      "name_ar": "تصدير التقارير CSV",
+      "name_en": "Export Reports CSV",
+      "icon": "mdi-file-delimited-outline",
+      "screen_type": 2,
+      "parent_route": "gpms-projects-group",
+      "back_end_link": "gpms/reports/export-csv/",
+      "for_admin": true,
+      "for_ministry": true,
+      "for_company": true,
+      "for_college": true,
+      "order": 12
+    }
+  ],
+  "user_type_screens": {
+    "gpms-dashboard": [
+      1,
+      3,
+      5
+    ],
+    "gpms-suggested-projects": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-teams": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-journey-steps": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "gpms-proposals": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-notifications": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "gpms-projects-group": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "gpms-teams-group": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-supervision-meetings": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-executed-projects": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "gpms-proposals-group": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-yearly-roadmaps": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-faqs": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "gpms-guide-group": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "gpms-defense": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "gpms-student-suggestions": [
+      2,
+      3,
+      5
+    ],
+    "gpms-student-portal": [
+      2,
+      3,
+      4
+    ],
+    "gpms-join-requests": [
+      2,
+      3
+    ],
+    "gpms-grading": [
+      2,
+      3,
+      5
+    ],
+    "gpms-output-types": [
+      3
+    ],
+    "gpms-users": [
+      3
+    ],
+    "gpms-groups": [
+      3
+    ],
+    "gpms-criteria-sets": [
+      3,
+      5
+    ],
+    "gpms-project-tracks": [
+      3
+    ],
+    "gpms-user-types": [
+      3
+    ],
+    "gpms-difficulty-levels": [
+      3
+    ],
+    "gpms-target-sectors": [
+      3
+    ],
+    "gpms-system-settings": [
+      3
+    ],
+    "gpms-content-hub": [
+      3
+    ],
+    "gpms-reports": [
+      3,
+      5
+    ],
+    "gpms-classifications-group": [
+      3
+    ],
+    "gpms-settings-group": [
+      3
+    ],
+    "gpms-audit-logs": [
+      3
+    ],
+    "gpms-tags": [
+      3
+    ]
+  },
+  "related_permissions": [
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-suggested-projects",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-suggested-projects",
+      10
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-executed-projects",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-executed-projects",
+      10
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-proposals",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-proposals",
+      10
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-yearly-roadmaps",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-yearly-roadmaps",
+      10
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-announcements",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-announcements",
+      10
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-dashboard",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-suggested-projects",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-suggested-projects",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-executed-projects",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-executed-projects",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-shared-services",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-shared-services",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-difficulty-levels",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-difficulty-levels",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-target-sectors",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-target-sectors",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-tags",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-tags",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-faqs",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-faqs",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-faq-categories",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-faq-categories",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-content-pages",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-content-pages",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-announcements",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-announcements",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-contact-inquiries",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-contact-inquiries",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-ecosystem-nodes",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-ecosystem-nodes",
+      10
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-student-portal",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-difficulty-levels",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-difficulty-levels",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-target-sectors",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-target-sectors",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-tags",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-tags",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-track-specializations",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-track-specializations",
+      10
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-suggested-projects",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-executed-projects",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-suggested-projects",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-suggested-projects",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-team-members",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-team-members",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-join-requests",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-join-requests",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-withdrawal-requests",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-withdrawal-requests",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-team-decisions",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-team-decisions",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-team-invitations",
+      1
+    ],
+    [
+      "gpms-teams",
+      1,
+      "gpms-team-invitations",
+      10
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-team-members",
+      1
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-team-members",
+      10
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-withdrawal-requests",
+      1
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-withdrawal-requests",
+      10
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-team-decisions",
+      1
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-team-decisions",
+      10
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-team-invitations",
+      1
+    ],
+    [
+      "gpms-join-requests",
+      1,
+      "gpms-team-invitations",
+      10
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-team-members",
+      1
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-team-members",
+      10
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-join-requests",
+      1
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-join-requests",
+      10
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-team-decisions",
+      1
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-team-decisions",
+      10
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-withdrawal-requests",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-suggested-projects",
+      1
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-suggested-projects",
+      10
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-difficulty-levels",
+      1
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-difficulty-levels",
+      10
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-target-sectors",
+      1
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-target-sectors",
+      10
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-student-suggestions",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-team-members",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-team-members",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-proposal-versions",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-proposal-versions",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-criteria-sets",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-criteria-sets",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-selection-criteria",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-selection-criteria",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-proposal-reviews",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-proposal-reviews",
+      10
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-proposals",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-journey-steps",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-journey-steps",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-journey-steps",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-journey-steps",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-selection-criteria",
+      1
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-selection-criteria",
+      10
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-criteria-sets",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-roadmap-templates",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-roadmap-templates",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-master-roadmap-phases",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-master-roadmap-phases",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-yearly-roadmap-phases",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-yearly-roadmap-phases",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-team-progress-updates",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-team-progress-updates",
+      10
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-yearly-roadmaps",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-project-tracks",
+      1,
+      "gpms-track-specializations",
+      1
+    ],
+    [
+      "gpms-project-tracks",
+      1,
+      "gpms-track-specializations",
+      10
+    ],
+    [
+      "gpms-project-tracks",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-project-tracks",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-faqs",
+      1,
+      "gpms-faq-categories",
+      1
+    ],
+    [
+      "gpms-faqs",
+      1,
+      "gpms-faq-categories",
+      10
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-user-role-assignments",
+      1
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-user-role-assignments",
+      10
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-groups",
+      1
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-groups",
+      10
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-user-types",
+      1
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-user-types",
+      10
+    ],
+    [
+      "gpms-users",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-groups",
+      1,
+      "gpms-users",
+      1
+    ],
+    [
+      "gpms-groups",
+      1,
+      "gpms-users",
+      10
+    ],
+    [
+      "gpms-groups",
+      1,
+      "gpms-user-types",
+      1
+    ],
+    [
+      "gpms-groups",
+      1,
+      "gpms-user-types",
+      10
+    ],
+    [
+      "gpms-user-types",
+      1,
+      "gpms-users",
+      1
+    ],
+    [
+      "gpms-user-types",
+      1,
+      "gpms-users",
+      10
+    ],
+    [
+      "gpms-user-types",
+      1,
+      "gpms-groups",
+      1
+    ],
+    [
+      "gpms-user-types",
+      1,
+      "gpms-groups",
+      10
+    ],
+    [
+      "gpms-supervision-meetings",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-supervision-meetings",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-supervision-meetings",
+      1,
+      "gpms-team-members",
+      1
+    ],
+    [
+      "gpms-supervision-meetings",
+      1,
+      "gpms-team-members",
+      10
+    ],
+    [
+      "gpms-supervision-meetings",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-supervision-meetings",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-defense",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-defense",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-defense",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-defense",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-defense",
+      1,
+      "gpms-defense-committees",
+      1
+    ],
+    [
+      "gpms-defense",
+      1,
+      "gpms-defense-committees",
+      10
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-team-members",
+      1
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-team-members",
+      10
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-grade-schemes",
+      1
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-grade-schemes",
+      10
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-student-grades",
+      1
+    ],
+    [
+      "gpms-grading",
+      1,
+      "gpms-student-grades",
+      10
+    ],
+    [
+      "gpms-reports",
+      1,
+      "gpms-teams",
+      1
+    ],
+    [
+      "gpms-reports",
+      1,
+      "gpms-teams",
+      10
+    ],
+    [
+      "gpms-reports",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-reports",
+      1,
+      "gpms-ums-lookups",
+      10
+    ],
+    [
+      "gpms-reports",
+      1,
+      "gpms-reports-export",
+      1
+    ],
+    [
+      "gpms-reports",
+      1,
+      "gpms-reports-export",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-roadmap-templates",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-roadmap-templates",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-shared-services",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-shared-services",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-output-types",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-output-types",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-project-tracks",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-project-tracks",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-faqs",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-faqs",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-master-roadmap-phases",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-master-roadmap-phases",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-track-specializations",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-track-specializations",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-faq-categories",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-faq-categories",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-content-pages",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-content-pages",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-announcements",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-announcements",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-contact-inquiries",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-contact-inquiries",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-ecosystem-nodes",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-ecosystem-nodes",
+      10
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-ums-lookups",
+      1
+    ],
+    [
+      "gpms-content-hub",
+      1,
+      "gpms-ums-lookups",
+      10
+    ]
+  ],
+  "groups": {
+    "GPMS Students": {
+      "name_ar": "مجموعة الطلاب",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          10
+        ],
+        "gpms-student-portal": [
+          1,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          10
+        ],
+        "gpms-teams-group": [
+          1,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          2,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          10
+        ],
+        "gpms-join-requests": [
+          1,
+          2,
+          10
+        ],
+        "gpms-withdrawal-requests": [
+          1,
+          2,
+          10
+        ],
+        "gpms-team-decisions": [
+          1,
+          10
+        ],
+        "gpms-proposals-group": [
+          1,
+          10
+        ],
+        "gpms-student-suggestions": [
+          1,
+          2,
+          10
+        ],
+        "gpms-proposals": [
+          1,
+          2,
+          10
+        ],
+        "gpms-proposal-versions": [
+          1,
+          2,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          10
+        ],
+        "gpms-proposal-reviews": [
+          1,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          2,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          10
+        ],
+        "gpms-content-pages": [
+          1,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          10
+        ],
+        "gpms-contact-inquiries": [
+          1,
+          2,
+          10
+        ],
+        "gpms-ecosystem-nodes": [
+          1,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          10
+        ],
+        "gpms-supervision-meetings": [
+          1,
+          10
+        ],
+        "gpms-defense": [
+          1,
+          10
+        ],
+        "gpms-grading": [
+          1,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-invitations": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-defense-committees": [
+          1,
+          10
+        ],
+        "gpms-grade-schemes": [
+          1,
+          10
+        ],
+        "gpms-student-grades": [
+          1,
+          10
+        ]
+      }
+    },
+    "GPMS Read Only": {
+      "name_ar": "مجموعة المراقبين (قراءة فقط)",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          10
+        ],
+        "gpms-teams-group": [
+          1,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          10
+        ],
+        "gpms-team-decisions": [
+          1,
+          10
+        ],
+        "gpms-proposals-group": [
+          1,
+          10
+        ],
+        "gpms-proposals": [
+          1,
+          10
+        ],
+        "gpms-proposal-versions": [
+          1,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          10
+        ],
+        "gpms-proposal-reviews": [
+          1,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          10
+        ],
+        "gpms-ecosystem-nodes": [
+          1,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          10
+        ],
+        "gpms-supervision-meetings": [
+          1,
+          10
+        ],
+        "gpms-defense": [
+          1,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-defense-committees": [
+          1,
+          10
+        ],
+        "gpms-grade-schemes": [
+          1,
+          10
+        ]
+      }
+    },
+    "GPMS Supervisors": {
+      "name_ar": "مجموعة المشرفين الأكاديميين",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          10
+        ],
+        "gpms-teams-group": [
+          1,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          10
+        ],
+        "gpms-team-decisions": [
+          1,
+          10
+        ],
+        "gpms-proposals-group": [
+          1,
+          10
+        ],
+        "gpms-student-suggestions": [
+          1,
+          10
+        ],
+        "gpms-proposals": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-proposal-versions": [
+          1,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          10
+        ],
+        "gpms-proposal-reviews": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          10
+        ],
+        "gpms-supervision-meetings": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-defense": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-grading": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports": [
+          1,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-invitations": [
+          1,
+          10
+        ],
+        "gpms-defense-committees": [
+          1,
+          10
+        ],
+        "gpms-grade-schemes": [
+          1,
+          10
+        ],
+        "gpms-student-grades": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports-export": [
+          1,
+          10
+        ]
+      }
+    },
+    "GPMS Department Heads": {
+      "name_ar": "مجموعة رؤساء الأقسام",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          10
+        ],
+        "gpms-teams-group": [
+          1,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          10
+        ],
+        "gpms-join-requests": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-withdrawal-requests": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-decisions": [
+          1,
+          10
+        ],
+        "gpms-proposals-group": [
+          1,
+          10
+        ],
+        "gpms-student-suggestions": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-proposals": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-proposal-versions": [
+          1,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          10
+        ],
+        "gpms-proposal-reviews": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          10
+        ],
+        "gpms-ecosystem-nodes": [
+          1,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          10
+        ],
+        "gpms-supervision-meetings": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-defense": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-grading": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports": [
+          1,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-invitations": [
+          1,
+          10
+        ],
+        "gpms-defense-committees": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-grade-schemes": [
+          1,
+          10
+        ],
+        "gpms-student-grades": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports-export": [
+          1,
+          10
+        ]
+      }
+    },
+    "GPMS Data Entry": {
+      "name_ar": "مجموعة مدخلي البيانات",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-classifications-group": [
+          1,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-settings-group": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          10
+        ],
+        "gpms-track-specializations": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-content-pages": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-ecosystem-nodes": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          10
+        ],
+        "gpms-reports": [
+          1,
+          10
+        ],
+        "gpms-content-hub": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports-export": [
+          1,
+          10
+        ]
+      }
+    },
+    "GPMS Administrators": {
+      "name_ar": "مجموعة مديري GPMS",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-student-portal": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-teams-group": [
+          1,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-join-requests": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-withdrawal-requests": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-team-decisions": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-proposals-group": [
+          1,
+          10
+        ],
+        "gpms-student-suggestions": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-proposals": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-proposal-versions": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-classifications-group": [
+          1,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-settings-group": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-system-settings": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-audit-logs": [
+          1,
+          10
+        ],
+        "gpms-proposal-reviews": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-track-specializations": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-content-pages": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-contact-inquiries": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-ecosystem-nodes": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-user-role-assignments": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-users": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-groups": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-user-types": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-supervision-meetings": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-defense": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-grading": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-reports": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-content-hub": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-team-invitations": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-defense-committees": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-grade-schemes": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-student-grades": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ],
+        "gpms-reports-export": [
+          1,
+          2,
+          3,
+          4,
+          6,
+          10
+        ]
+      }
+    },
+    "GPMS University Admins": {
+      "name_ar": "مجموعة مديري الجامعات",
+      "perms": {
+        "gpms-dashboard": [
+          1,
+          10
+        ],
+        "gpms-projects-group": [
+          1,
+          10
+        ],
+        "gpms-suggested-projects": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-executed-projects": [
+          1,
+          10
+        ],
+        "gpms-teams-group": [
+          1,
+          10
+        ],
+        "gpms-teams": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-members": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-join-requests": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-withdrawal-requests": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-decisions": [
+          1,
+          10
+        ],
+        "gpms-proposals-group": [
+          1,
+          10
+        ],
+        "gpms-student-suggestions": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-proposals": [
+          1,
+          10
+        ],
+        "gpms-proposal-versions": [
+          1,
+          10
+        ],
+        "gpms-guide-group": [
+          1,
+          10
+        ],
+        "gpms-journey-steps": [
+          1,
+          10
+        ],
+        "gpms-criteria-sets": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-selection-criteria": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-roadmap-templates": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-yearly-roadmaps": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-shared-services": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-output-types": [
+          1,
+          10
+        ],
+        "gpms-project-tracks": [
+          1,
+          10
+        ],
+        "gpms-difficulty-levels": [
+          1,
+          10
+        ],
+        "gpms-target-sectors": [
+          1,
+          10
+        ],
+        "gpms-tags": [
+          1,
+          10
+        ],
+        "gpms-settings-group": [
+          1,
+          10
+        ],
+        "gpms-faqs": [
+          1,
+          10
+        ],
+        "gpms-audit-logs": [
+          1,
+          10
+        ],
+        "gpms-proposal-reviews": [
+          1,
+          10
+        ],
+        "gpms-master-roadmap-phases": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-yearly-roadmap-phases": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-progress-updates": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-track-specializations": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-faq-categories": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-content-pages": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-announcements": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-contact-inquiries": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-ecosystem-nodes": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-ums-lookups": [
+          1,
+          10
+        ],
+        "gpms-supervision-meetings": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-defense": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-grading": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports": [
+          1,
+          10
+        ],
+        "gpms-content-hub": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-notifications": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-team-invitations": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-defense-committees": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-grade-schemes": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-student-grades": [
+          1,
+          2,
+          3,
+          6,
+          10
+        ],
+        "gpms-reports-export": [
+          1,
+          10
+        ]
+      }
+    }
+  }
+}

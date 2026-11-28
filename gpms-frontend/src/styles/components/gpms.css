@@ -15,6 +15,13 @@
   max-width: 100%;
   box-sizing: border-box;
   overflow-x: clip;
+  /* Clearance so the floating Core chat button never covers bottom card badges */
+  padding-bottom: 76px;
+}
+
+.gpms-page .v-tabs .v-tab {
+  padding-inline: 12px;
+  min-width: auto;
 }
 
 .gpms-page .v-row {

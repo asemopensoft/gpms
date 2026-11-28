@@ -397,7 +397,9 @@
                   </v-icon>
                   <div class="flex-grow-1 min-w-0">
                     <div class="d-flex justify-space-between align-center flex-wrap ga-1">
-                      <strong class="text-on-surface">{{ dec.actor_name || $t('gpms.common.system') }} ({{ dec.decision_label }} — v{{ dec.version_number || currentVersion.version_number }})</strong>
+                      <strong class="text-on-surface">
+                        {{ dec.actor_name || $t('gpms.common.system') }} ({{ dec.decision_label }}<template v-if="dec.version_number || selectedProposal?.current_version"> — v{{ dec.version_number || selectedProposal?.current_version }}</template>)
+                      </strong>
                       <span class="text-caption text-medium-emphasis gpms-date">{{ formatDate(dec.decided_at) }}</span>
                     </div>
                     <div v-if="dec.reason" class="mt-1 text-medium-emphasis">{{ dec.reason }}</div>

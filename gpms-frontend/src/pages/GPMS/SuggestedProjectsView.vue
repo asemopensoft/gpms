@@ -192,8 +192,20 @@
             </v-btn>
 
             <div class="d-flex align-center flex-wrap ga-1">
+              <v-chip
+                v-if="p.is_published && isStudentUser && !isCentralUser && studentHasActiveTeam"
+                size="small"
+                color="secondary"
+                variant="tonal"
+                label
+                prepend-icon="mdi-account-check-outline"
+                class="font-weight-bold"
+                :title="$t('gpms.portal.alreadyInTeamTooltip')"
+              >
+                {{ $t('gpms.portal.alreadyInTeamChip') }}
+              </v-chip>
               <v-btn
-                v-if="p.is_published && (isStudentUser || isCentralUser)"
+                v-else-if="p.is_published && (isStudentUser || isCentralUser)"
                 color="primary"
                 variant="flat"
                 size="small"
@@ -301,11 +313,12 @@
                   <v-btn
                     v-if="p.is_published && (isStudentUser || isCentralUser)"
                     icon="mdi-account-multiple-plus"
-                    :aria-label="$t('gpms.portal.formTeamBtn')"
-                    :title="$t('gpms.portal.formTeamBtn')"
+                    :aria-label="isStudentUser && !isCentralUser && studentHasActiveTeam ? $t('gpms.portal.alreadyInTeamTooltip') : $t('gpms.portal.formTeamBtn')"
+                    :title="isStudentUser && !isCentralUser && studentHasActiveTeam ? $t('gpms.portal.alreadyInTeamTooltip') : $t('gpms.portal.formTeamBtn')"
                     size="small"
                     variant="tonal"
                     color="primary"
+                    :disabled="isStudentUser && !isCentralUser && studentHasActiveTeam"
                     :loading="actionLoadingId === p.id"
                     @click="createTeamOnProject(p)"
                   />
@@ -466,8 +479,20 @@
       <template #actions>
         <div v-if="selectedProject" class="d-flex flex-wrap align-center justify-space-between w-100 ga-2">
           <div class="d-flex flex-wrap ga-2">
+            <v-chip
+              v-if="selectedProject.is_published && isStudentUser && !isCentralUser && studentHasActiveTeam"
+              size="small"
+              color="secondary"
+              variant="tonal"
+              label
+              prepend-icon="mdi-account-check-outline"
+              class="font-weight-bold"
+              :title="$t('gpms.portal.alreadyInTeamTooltip')"
+            >
+              {{ $t('gpms.portal.alreadyInTeamChip') }}
+            </v-chip>
             <v-btn
-              v-if="selectedProject.is_published && (isStudentUser || isCentralUser)"
+              v-else-if="selectedProject.is_published && (isStudentUser || isCentralUser)"
               color="primary"
               variant="flat"
               rounded="lg"
@@ -1042,6 +1067,7 @@ export default {
       userRoles: [],
       isCentralUser: false,
       isStudentUser: false,
+      studentHasActiveTeam: false,
       teamStudentDialog: false,
       teamDialogProject: null,
       selectedStudentForTeam: null,
@@ -1170,6 +1196,18 @@ export default {
           this.userRoles = uCtx.roles || [];
           this.isCentralUser = !!uCtx.is_central;
           this.isStudentUser = !!uCtx.student_profile;
+        }
+        if (this.isStudentUser && !this.isCentralUser) {
+          const teamRes = await shared.api.get("gpms/team/").catch(() => null);
+          const myTeams = teamRes ? this.extractList(teamRes) : [];
+          const stuId = uCtx?.student_profile?.student_id;
+          this.studentHasActiveTeam = myTeams.some((t) => {
+            if (Number(t.status) === 8) return false;
+            if (t.is_current_user_member === true) return true;
+            return stuId != null && (t.members || []).some((m) => Number(m.fk_student_id) === Number(stuId) && Number(m.status) === 1);
+          });
+        } else {
+          this.studentHasActiveTeam = false;
         }
       } catch (err) {
         console.error("Error fetching projects data", err);

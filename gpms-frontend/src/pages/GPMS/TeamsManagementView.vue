@@ -1,8 +1,8 @@
 <template>
   <div class="teams-management-view gpms-page" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
     <GPMSPageHeader
-      :title="$t('gpms.teams.title')"
-      :description="$t('gpms.teams.description')"
+      :title="isStudentUser ? $t('gpms.teams.studentTitle') : $t('gpms.teams.title')"
+      :description="isStudentUser ? $t('gpms.teams.studentDescription') : $t('gpms.teams.description')"
       icon="mdi-account-group-outline"
       show-refresh
       :loading="loading"
@@ -10,7 +10,7 @@
     >
       <template #actions>
         <v-btn
-          v-if="canAddTeam"
+          v-if="canAddTeam && !(isStudentUser && hasActiveTeam)"
           color="primary"
           variant="flat"
           prepend-icon="mdi-folder-star-outline"
@@ -21,10 +21,30 @@
         >
           {{ $t('gpms.teams.pickProjectBtn') }}
         </v-btn>
+        <v-btn
+          v-else-if="isStudentUser && hasActiveTeam && activeStatusTab !== 'my-team'"
+          color="primary"
+          variant="tonal"
+          prepend-icon="mdi-account-star-outline"
+          rounded="lg"
+          size="small"
+          class="font-weight-bold"
+          @click="activeStatusTab = 'my-team'"
+        >
+          {{ $t('gpms.teams.goToMyTeamBtn') }}
+        </v-btn>
       </template>
 
       <!-- Lifecycle & role-smart status tabs + Search integrated cleanly beneath hero -->
-      <v-tabs v-model="activeStatusTab" color="primary" align-tabs="start" show-arrows density="comfortable" class="mb-3">
+      <v-tabs
+        :key="`teams-tabs-${isStudentUser}-${isSupervisorUser}`"
+        v-model="activeStatusTab"
+        color="primary"
+        align-tabs="start"
+        show-arrows
+        density="comfortable"
+        class="mb-3"
+      >
         <v-tab value="all" class="font-weight-bold">
           {{ $t('gpms.common.all') }}
           <v-chip size="x-small" color="primary" variant="tonal" label class="ms-2 font-weight-bold">{{ teams.length }}</v-chip>

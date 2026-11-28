@@ -142,34 +142,65 @@ class UMSIntegrationBridge:
         except Exception:
             return False
 
+    @classmethod
+    def _table_columns(cls, table_name: str) -> Set[str]:
+        try:
+            with connection.cursor() as cursor:
+                return {col.name for col in connection.introspection.get_table_description(cursor, table_name)}
+        except Exception:
+            return set()
+
     # ─────────────────────────────────────────────────────────────────────────
     # 🏛️ الأقسام والتخصصات والسنوات الأكاديمية
     # ─────────────────────────────────────────────────────────────────────────
 
     @classmethod
     def get_sections_map(cls, section_ids: Optional[List[int]] = None) -> Dict[int, dict]:
-        result = dict(cls.DEFAULT_SECTIONS)
         reg = cls._get_custom_registry()
+        real_rows: Dict[int, dict] = {}
+
+        if cls._has_table('system_management_section'):
+            try:
+                cols = cls._table_columns('system_management_section')
+                code_col = 'section_code' if 'section_code' in cols else ("code" if 'code' in cols else "''")
+                col_fk = 'fk_college_id' if 'fk_college_id' in cols else 'NULL'
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, name_ar, {code_col}, {col_fk} FROM system_management_section WHERE is_deleted = FALSE"
+                    )
+                    for row in cursor.fetchall():
+                        real_rows[row[0]] = {
+                            "id": row[0],
+                            "name_ar": row[1],
+                            "code": row[2] or f"SEC-{row[0]}",
+                            "college_id": row[3],
+                        }
+            except Exception:
+                pass
+        elif cls._has_table('coordination_acceptance_section'):
+            try:
+                cols = cls._table_columns('coordination_acceptance_section')
+                code_col = 'section_code' if 'section_code' in cols else ("''" if 'code' not in cols else 'code')
+                col_fk = 'fk_college_id' if 'fk_college_id' in cols else 'NULL'
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, name_ar, {code_col}, {col_fk} FROM coordination_acceptance_section WHERE is_deleted = FALSE"
+                    )
+                    for row in cursor.fetchall():
+                        real_rows[row[0]] = {
+                            "id": row[0],
+                            "name_ar": row[1],
+                            "code": row[2] or f"SEC-{row[0]}",
+                            "college_id": row[3],
+                        }
+            except Exception:
+                pass
+
+        result = dict(real_rows) if real_rows else dict(cls.DEFAULT_SECTIONS)
         for k, v in (reg.get('sections') or {}).items():
             try:
                 result[int(k)] = v
             except (TypeError, ValueError):
-                pass
-
-        if cls._has_table('system_management_section'):
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT id, name_ar, section_code, fk_college_id FROM system_management_section WHERE is_deleted = 0"
-                    )
-                    for row in cursor.fetchall():
-                        result[row[0]] = {
-                            "id": row[0],
-                            "name_ar": row[1],
-                            "code": row[2],
-                            "college_id": row[3],
-                        }
-            except Exception:
                 pass
 
         if section_ids is not None:
@@ -178,28 +209,54 @@ class UMSIntegrationBridge:
 
     @classmethod
     def get_specializations_map(cls, spec_ids: Optional[List[int]] = None) -> Dict[int, dict]:
-        result = dict(cls.DEFAULT_SPECIALIZATIONS)
         reg = cls._get_custom_registry()
+        real_rows: Dict[int, dict] = {}
+
+        if cls._has_table('system_management_specialization'):
+            try:
+                cols = cls._table_columns('system_management_specialization')
+                code_col = 'specialization_code' if 'specialization_code' in cols else ("code" if 'code' in cols else "''")
+                college_sel = 'fk_college_id' if 'fk_college_id' in cols else 'NULL'
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, name_ar, {code_col}, fk_section_id, {college_sel} "
+                        "FROM system_management_specialization WHERE is_deleted = FALSE"
+                    )
+                    for row in cursor.fetchall():
+                        real_rows[row[0]] = {
+                            "id": row[0],
+                            "name_ar": row[1],
+                            "code": row[2] or f"SPEC-{row[0]}",
+                            "section_id": row[3],
+                            "college_id": row[4],
+                        }
+            except Exception:
+                pass
+        elif cls._has_table('coordination_acceptance_major'):
+            try:
+                cols = cls._table_columns('coordination_acceptance_major')
+                sec_col = 'fk_section_id' if 'fk_section_id' in cols else 'NULL'
+                col_fk = 'fk_college_id' if 'fk_college_id' in cols else 'NULL'
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, name_ar, {sec_col}, {col_fk} FROM coordination_acceptance_major WHERE is_deleted = FALSE"
+                    )
+                    for row in cursor.fetchall():
+                        real_rows[row[0]] = {
+                            "id": row[0],
+                            "name_ar": row[1],
+                            "code": f"SP-{row[0]}",
+                            "section_id": row[2],
+                            "college_id": row[3],
+                        }
+            except Exception:
+                pass
+
+        result = dict(real_rows) if real_rows else dict(cls.DEFAULT_SPECIALIZATIONS)
         for k, v in (reg.get('specializations') or {}).items():
             try:
                 result[int(k)] = v
             except (TypeError, ValueError):
-                pass
-
-        if cls._has_table('system_management_specialization'):
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT id, name_ar, specialization_code, fk_section_id FROM system_management_specialization WHERE is_deleted = 0"
-                    )
-                    for row in cursor.fetchall():
-                        result[row[0]] = {
-                            "id": row[0],
-                            "name_ar": row[1],
-                            "code": row[2],
-                            "section_id": row[3],
-                        }
-            except Exception:
                 pass
 
         if spec_ids is not None:
@@ -208,23 +265,39 @@ class UMSIntegrationBridge:
 
     @classmethod
     def get_academic_years_map(cls, year_ids: Optional[List[int]] = None) -> Dict[int, str]:
-        result = dict(cls.DEFAULT_ACADEMIC_YEARS)
         reg = cls._get_custom_registry()
+        real_rows: Dict[int, str] = {}
+
+        if cls._has_table('system_management_academicyear'):
+            try:
+                cols = cls._table_columns('system_management_academicyear')
+                order_clause = "ORDER BY is_cournt DESC, id DESC" if 'is_cournt' in cols else "ORDER BY id DESC"
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, year_m FROM system_management_academicyear WHERE is_deleted = FALSE {order_clause}"
+                    )
+                    for row in cursor.fetchall():
+                        real_rows[row[0]] = str(row[1])
+            except Exception:
+                pass
+        elif cls._has_table('students_academicyear'):
+            try:
+                cols = cls._table_columns('students_academicyear')
+                label_col = 'year_m' if 'year_m' in cols else ('name_ar' if 'name_ar' in cols else 'id')
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, {label_col} FROM students_academicyear WHERE is_deleted = FALSE ORDER BY id DESC"
+                    )
+                    for row in cursor.fetchall():
+                        real_rows[row[0]] = str(row[1])
+            except Exception:
+                pass
+
+        result = dict(real_rows) if real_rows else dict(cls.DEFAULT_ACADEMIC_YEARS)
         for k, v in (reg.get('academic_years') or {}).items():
             try:
                 result[int(k)] = str(v)
             except (TypeError, ValueError):
-                pass
-
-        if cls._has_table('system_management_academicyear'):
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT id, year_m FROM system_management_academicyear WHERE is_deleted = 0"
-                    )
-                    for row in cursor.fetchall():
-                        result[row[0]] = str(row[1])
-            except Exception:
                 pass
 
         if year_ids is not None:
@@ -240,6 +313,30 @@ class UMSIntegrationBridge:
                     out[yid] = f"سنة أكاديمية #{yid}"
             return out
         return result
+
+    @classmethod
+    def get_current_academic_year_from_ums(cls) -> Optional[int]:
+        """استرجاع معرّف السنة الأكاديمية الحالية (is_cournt = TRUE) مباشرة من جدول UMS إن وجد."""
+        if not cls._has_table('system_management_academicyear'):
+            return None
+        try:
+            cols = cls._table_columns('system_management_academicyear')
+            with connection.cursor() as cursor:
+                if 'is_cournt' in cols:
+                    cursor.execute(
+                        "SELECT id FROM system_management_academicyear "
+                        "WHERE is_deleted = FALSE AND is_cournt = TRUE ORDER BY id DESC LIMIT 1"
+                    )
+                    row = cursor.fetchone()
+                    if row:
+                        return int(row[0])
+                cursor.execute(
+                    "SELECT id FROM system_management_academicyear WHERE is_deleted = FALSE ORDER BY id DESC LIMIT 1"
+                )
+                row = cursor.fetchone()
+                return int(row[0]) if row else None
+        except Exception:
+            return None
 
     @classmethod
     def get_academic_year_label(cls, year_id: Optional[int]) -> str:
@@ -316,22 +413,23 @@ class UMSIntegrationBridge:
         if not is_student_user:
             return None
 
-        # تحديد التخصص والقسم الافتراضي الواقعي حسب سجل الطالب التجريبي إن لم يُحدد في السجل
+        # تحديد التخصص والقسم الافتراضي الواقعي في وضع التطوير المستقل فقط (عند غياب جداول UMS/البوابة)
         default_spec = 101
         default_sec = 101
         default_level = 4
-        if 'hind' in user.username:
-            default_spec = 102
-            default_sec = 101
-        elif 'sara' in user.username:
-            default_spec = 103
-            default_sec = 102
+        if not cls._has_table('student_affairs_student') and not cls._has_table('students_student'):
+            if 'hind' in user.username:
+                default_spec = 102
+                default_sec = 101
+            elif 'sara' in user.username:
+                default_spec = 103
+                default_sec = 102
 
-        spec_id = int(merged.get('specialization_id', default_spec))
+        spec_id = int(merged.get('specialization_id') or default_spec)
         resolved_specs = specs_map if specs_map is not None else cls.get_specializations_map([spec_id])
         spec_info = resolved_specs.get(spec_id, {"name_ar": "علوم الحاسوب", "section_id": default_sec})
 
-        sec_id = int(merged.get('section_id', spec_info.get('section_id', default_sec)))
+        sec_id = int(merged.get('section_id') or spec_info.get('section_id') or default_sec)
         resolved_secs = sections_map if sections_map is not None else cls.get_sections_map([sec_id])
         sec_info = resolved_secs.get(sec_id, {"name_ar": "قسم علوم الحاسوب"})
 
@@ -346,6 +444,8 @@ class UMSIntegrationBridge:
         level_number = int(merged.get('level_number', default_level))
         academic_year_id = int(merged.get('academic_year_id', default_year))
         student_status = int(merged.get('student_status', UMSStudentStatus.ACTIVE))
+        study_type = int(merged.get('study_type') or 1)
+        college_id = int(merged.get('college_id') or spec_info.get('college_id') or sec_info.get('college_id') or 1)
 
         full_name = merged.get('full_name_ar') or cls.format_user_name(user) or user.username
 
@@ -358,7 +458,7 @@ class UMSIntegrationBridge:
             student_batch_id=batch_id,
             branch_id=branch_id,
             branch_name=branch_name,
-            college_id=sec_info.get('college_id', 1),
+            college_id=college_id,
             section_id=sec_id,
             section_name=sec_info.get('name_ar', ''),
             specialization_id=spec_id,
@@ -366,22 +466,128 @@ class UMSIntegrationBridge:
             level_number=level_number,
             academic_year_id=academic_year_id,
             student_status=student_status,
+            study_type=study_type,
         )
+
+    @classmethod
+    def _query_ums_student_batch(cls, cursor, student_id: int) -> Optional[dict]:
+        """قراءة الدفعة الحالية للطالب من student_affairs_studentbatch مع academic_affairs_batch وacademic_affairs_level."""
+        if not cls._has_table('student_affairs_studentbatch'):
+            return None
+        sb_cols = cls._table_columns('student_affairs_studentbatch')
+        has_level_tbl = cls._has_table('academic_affairs_level')
+        has_batch_tbl = cls._has_table('academic_affairs_batch') and 'fk_batch_id' in sb_cols
+        acad_no_sel = 'sb.academic_no' if 'academic_no' in sb_cols else 'NULL'
+        level_sel = 'COALESCE(l.level, sb.fk_current_level_id)' if has_level_tbl else 'sb.fk_current_level_id'
+        spec_sel = 'b.fk_specialization_id' if has_batch_tbl else 'NULL'
+        joins = []
+        if has_level_tbl:
+            joins.append("LEFT JOIN academic_affairs_level l ON l.id = sb.fk_current_level_id")
+        if has_batch_tbl:
+            joins.append("LEFT JOIN academic_affairs_batch b ON b.id = sb.fk_batch_id")
+        join_sql = "\n".join(joins)
+        cursor.execute(
+            f"""
+            SELECT sb.id, sb.fk_branch_id, sb.fk_academic_year_id, sb.student_status,
+                   {level_sel}, {acad_no_sel}, {spec_sel}
+            FROM student_affairs_studentbatch sb
+            {join_sql}
+            WHERE sb.fk_student_id = %s AND sb.is_current = TRUE AND sb.is_deleted = FALSE
+            ORDER BY sb.id DESC LIMIT 1
+            """,
+            [int(student_id)],
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return {
+            'batch_id': row[0],
+            'branch_id': row[1],
+            'academic_year_id': row[2],
+            'student_status': row[3],
+            'level_number': row[4],
+            'academic_no': row[5],
+            'specialization_id': row[6],
+        }
+
+    @classmethod
+    def _fetch_portal_student_row(cls, *, user_id: Optional[int] = None, student_id: Optional[int] = None) -> Optional[dict]:
+        """قراءة بيانات الطالب من جداول البوابة (students_student + students_studentacademic) عند العمل على قاعدة البوابة."""
+        if not cls._has_table('students_student'):
+            return None
+        try:
+            s_cols = cls._table_columns('students_student')
+            name_col = 'full_name_ar' if 'full_name_ar' in s_cols else ('name_ar' if 'name_ar' in s_cols else 'id')
+            acad_col = 'academic_no' if 'academic_no' in s_cols else ('academice_no' if 'academice_no' in s_cols else 'NULL')
+            org_col = 'fk_org_id' if 'fk_org_id' in s_cols else ('fk_organization_id' if 'fk_organization_id' in s_cols else 'NULL')
+            where_col = 'id' if student_id is not None else 'fk_user_id'
+            where_val = int(student_id) if student_id is not None else int(user_id)
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, fk_user_id, {name_col}, {acad_col}, {org_col}
+                    FROM students_student
+                    WHERE {where_col} = %s AND is_deleted = FALSE
+                    LIMIT 1
+                    """,
+                    [where_val],
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return None
+                s_id, fk_u_id, full_name, acad_no, org_id = row
+                out = {
+                    'student_id': int(s_id),
+                    'user_id': int(fk_u_id) if fk_u_id else None,
+                    'full_name_ar': str(full_name) if full_name else None,
+                    'academic_no': str(acad_no) if acad_no else None,
+                    'branch_id': int(org_id) if org_id else None,
+                }
+                if cls._has_table('students_studentacademic'):
+                    sa_cols = cls._table_columns('students_studentacademic')
+                    sa_org = 'fk_org_id' if 'fk_org_id' in sa_cols else 'NULL'
+                    sa_spec = 'fk_major_id' if 'fk_major_id' in sa_cols else 'NULL'
+                    sa_year = 'fk_academic_year_id' if 'fk_academic_year_id' in sa_cols else 'NULL'
+                    cursor.execute(
+                        f"""
+                        SELECT id, {sa_org}, {sa_spec}, {sa_year}
+                        FROM students_studentacademic
+                        WHERE fk_student_id = %s AND is_deleted = FALSE
+                        ORDER BY id DESC LIMIT 1
+                        """,
+                        [int(s_id)],
+                    )
+                    sa_row = cursor.fetchone()
+                    if sa_row:
+                        out['student_batch_id'] = int(sa_row[0])
+                        if sa_row[1]:
+                            out['branch_id'] = int(sa_row[1])
+                        if sa_row[2]:
+                            out['specialization_id'] = int(sa_row[2])
+                        if sa_row[3]:
+                            out['academic_year_id'] = int(sa_row[3])
+                return out
+        except Exception:
+            return None
 
     @classmethod
     def get_student_by_user(cls, user: User) -> Optional[StudentProfileDTO]:
         if not user or not getattr(user, 'is_authenticated', False):
             return None
 
-        # 1. الفحص في جداول UMS الفعلية إن وجدت
+        # 1. الفحص في جداول UMS الفعلية إن وجدت (متوافق مع PostgreSQL وSQLite)
         if cls._has_table('student_affairs_student'):
             try:
+                s_cols = cls._table_columns('student_affairs_student')
+                study_type_sel = 's.study_type' if 'study_type' in s_cols else '1'
+                spec_sel = 's.fk_coordinations_specialization_id' if 'fk_coordinations_specialization_id' in s_cols else 'NULL'
+                acad_sel = 's.academice_no' if 'academice_no' in s_cols else ('s.academic_no' if 'academic_no' in s_cols else 'NULL')
                 with connection.cursor() as cursor:
                     cursor.execute(
-                        """
-                        SELECT s.id, s.full_name_ar, s.academice_no, s.fk_coordinations_specialization_id
+                        f"""
+                        SELECT s.id, s.full_name_ar, {acad_sel}, {spec_sel}, {study_type_sel}
                         FROM student_affairs_student s
-                        WHERE s.fk_user_id = %s AND s.is_deleted = 0
+                        WHERE s.fk_user_id = %s AND s.is_deleted = FALSE
                         LIMIT 1
                         """,
                         [user.id]
@@ -389,75 +595,62 @@ class UMSIntegrationBridge:
                     row = cursor.fetchone()
                     if row:
                         from .settings_service import SettingsService
-                        s_id, full_name, acad_no, spec_id = row
-                        spec_id = spec_id or 101
+                        s_id, full_name, s_acad_no, s_spec_id, s_study_type = row
                         branch_id = getattr(user, 'fk_organization_id', None) or 1
                         default_year = SettingsService.get_current_academic_year_id(branch_id=branch_id)
-                        batch_id = default_year
-                        acad_year_id = default_year
-                        s_status = UMSStudentStatus.ACTIVE
-                        level_no = 4
-                        if cls._has_table('student_affairs_studentbatch'):
-                            has_level_tbl = cls._has_table('academic_affairs_level')
-                            if has_level_tbl:
-                                cursor.execute(
-                                    """
-                                    SELECT sb.id, sb.fk_branch_id, sb.fk_academic_year_id, sb.student_status,
-                                           COALESCE(l.level, sb.fk_current_level_id)
-                                    FROM student_affairs_studentbatch sb
-                                    LEFT JOIN academic_affairs_level l ON l.id = sb.fk_current_level_id
-                                    WHERE sb.fk_student_id = %s AND sb.is_current = 1 AND sb.is_deleted = 0
-                                    ORDER BY sb.id DESC LIMIT 1
-                                    """,
-                                    [s_id]
-                                )
-                            else:
-                                cursor.execute(
-                                    """
-                                    SELECT id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id
-                                    FROM student_affairs_studentbatch
-                                    WHERE fk_student_id = %s AND is_current = 1 AND is_deleted = 0
-                                    ORDER BY id DESC LIMIT 1
-                                    """,
-                                    [s_id]
-                                )
-                            b_row = cursor.fetchone()
-                            if b_row:
-                                batch_id = b_row[0]
-                                branch_id = b_row[1] or branch_id
-                                acad_year_id = b_row[2] or acad_year_id
-                                s_status = b_row[3] or s_status
-                                level_no = b_row[4] or level_no
+                        b_info = cls._query_ums_student_batch(cursor, s_id) or {}
+                        batch_id = b_info.get('batch_id') or default_year
+                        branch_id = b_info.get('branch_id') or branch_id
+                        acad_year_id = b_info.get('academic_year_id') or default_year
+                        s_status = b_info.get('student_status') or UMSStudentStatus.ACTIVE
+                        level_no = b_info.get('level_number') or 4
+                        acad_no = (b_info.get('academic_no') or '').strip() or s_acad_no or f"{default_year}{s_id:04d}"
+                        spec_id = b_info.get('specialization_id') or s_spec_id or 101
 
                         return cls._build_student_dto_from_user(user, {
                             'student_id': s_id,
                             'full_name_ar': full_name,
-                            'academic_no': acad_no or f"{default_year}{s_id:04d}",
+                            'academic_no': acad_no,
                             'specialization_id': spec_id,
                             'student_batch_id': batch_id,
                             'branch_id': branch_id,
                             'academic_year_id': acad_year_id,
                             'student_status': s_status,
                             'level_number': level_no,
+                            'study_type': s_study_type or 1,
                         })
             except Exception:
                 pass
 
-        # 2. القراءة من السجل الأكاديمي وحسابات الطلاب المعتمدة
+        # 2. الفحص في جداول البوابة (students_student) إن كانت موجودة
+        portal_row = cls._fetch_portal_student_row(user_id=user.id)
+        if portal_row:
+            return cls._build_student_dto_from_user(user, {k: v for k, v in portal_row.items() if v is not None})
+
+        # 3. القراءة من السجل الأكاديمي وحسابات الطلاب المعتمدة (وضع التشغيل المستقل)
         return cls._build_student_dto_from_user(user)
 
     @classmethod
     def _fetch_ums_student_dto_by_id(cls, student_id: int) -> Optional[StudentProfileDTO]:
-        """قراءة سجل طالب حقيقي من student_affairs_student عند العمل داخل نظام الجامعة (student.id != user.id)."""
+        """قراءة سجل طالب حقيقي من student_affairs_student أو جداول البوابة عند العمل داخل UMS/البوابة."""
         if not cls._has_table('student_affairs_student'):
+            portal_row = cls._fetch_portal_student_row(student_id=int(student_id))
+            if portal_row and portal_row.get('user_id'):
+                user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=portal_row['user_id']).first()
+                if user:
+                    return cls._build_student_dto_from_user(user, {k: v for k, v in portal_row.items() if v is not None})
             return None
         try:
+            s_cols = cls._table_columns('student_affairs_student')
+            study_type_sel = 's.study_type' if 'study_type' in s_cols else '1'
+            spec_sel = 's.fk_coordinations_specialization_id' if 'fk_coordinations_specialization_id' in s_cols else 'NULL'
+            acad_sel = 's.academice_no' if 'academice_no' in s_cols else ('s.academic_no' if 'academic_no' in s_cols else 'NULL')
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """
-                    SELECT s.id, s.fk_user_id, s.full_name_ar, s.academice_no, s.fk_coordinations_specialization_id
+                    f"""
+                    SELECT s.id, s.fk_user_id, s.full_name_ar, {acad_sel}, {spec_sel}, {study_type_sel}
                     FROM student_affairs_student s
-                    WHERE s.id = %s AND s.is_deleted = 0
+                    WHERE s.id = %s AND s.is_deleted = FALSE
                     LIMIT 1
                     """,
                     [int(student_id)],
@@ -465,62 +658,39 @@ class UMSIntegrationBridge:
                 row = cursor.fetchone()
                 if not row:
                     return None
-                s_id, fk_user_id, full_name, acad_no, spec_id = row
-                spec_id = spec_id or 101
+                s_id, fk_user_id, full_name, s_acad_no, s_spec_id, s_study_type = row
                 user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=fk_user_id).first() if fk_user_id else None
                 from .settings_service import SettingsService
                 branch_id = getattr(user, 'fk_organization_id', None) or 1
                 default_year = SettingsService.get_current_academic_year_id(branch_id=branch_id)
-                batch_id = default_year
-                acad_year_id = default_year
-                s_status = UMSStudentStatus.ACTIVE
-                level_no = 4
-                if cls._has_table('student_affairs_studentbatch'):
-                    if cls._has_table('academic_affairs_level'):
-                        cursor.execute(
-                            """
-                            SELECT sb.id, sb.fk_branch_id, sb.fk_academic_year_id, sb.student_status,
-                                   COALESCE(l.level, sb.fk_current_level_id)
-                            FROM student_affairs_studentbatch sb
-                            LEFT JOIN academic_affairs_level l ON l.id = sb.fk_current_level_id
-                            WHERE sb.fk_student_id = %s AND sb.is_current = 1 AND sb.is_deleted = 0
-                            ORDER BY sb.id DESC LIMIT 1
-                            """,
-                            [s_id],
-                        )
-                    else:
-                        cursor.execute(
-                            """
-                            SELECT id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id
-                            FROM student_affairs_studentbatch
-                            WHERE fk_student_id = %s AND is_current = 1 AND is_deleted = 0
-                            ORDER BY id DESC LIMIT 1
-                            """,
-                            [s_id],
-                        )
-                    b_row = cursor.fetchone()
-                    if b_row:
-                        batch_id = b_row[0]
-                        branch_id = b_row[1] or branch_id
-                        acad_year_id = b_row[2] or acad_year_id
-                        s_status = b_row[3] or s_status
-                        level_no = b_row[4] or level_no
+                b_info = cls._query_ums_student_batch(cursor, s_id) or {}
+                batch_id = b_info.get('batch_id') or default_year
+                branch_id = b_info.get('branch_id') or branch_id
+                acad_year_id = b_info.get('academic_year_id') or default_year
+                s_status = b_info.get('student_status') or UMSStudentStatus.ACTIVE
+                level_no = b_info.get('level_number') or 4
+                acad_no = (b_info.get('academic_no') or '').strip() or s_acad_no or f"{default_year}{s_id:04d}"
+                spec_id = b_info.get('specialization_id') or s_spec_id or 101
 
                 overrides = {
                     'student_id': s_id,
                     'full_name_ar': full_name,
-                    'academic_no': acad_no or f"{default_year}{s_id:04d}",
+                    'academic_no': acad_no,
                     'specialization_id': spec_id,
                     'student_batch_id': batch_id,
                     'branch_id': branch_id,
                     'academic_year_id': acad_year_id,
                     'student_status': s_status,
                     'level_number': level_no,
+                    'study_type': s_study_type or 1,
                 }
                 if user:
                     return cls._build_student_dto_from_user(user, overrides)
                 specs = cls.get_specializations_map([spec_id])
-                sec_id = specs.get(spec_id, {}).get('section_id', 101)
+                spec_info = specs.get(spec_id, {})
+                sec_id = spec_info.get('section_id') or 101
+                sec_info = cls.get_sections_map([sec_id]).get(sec_id, {})
+                college_id = spec_info.get('college_id') or sec_info.get('college_id') or 1
                 return StudentProfileDTO(
                     student_id=int(s_id),
                     user_id=fk_user_id,
@@ -530,14 +700,15 @@ class UMSIntegrationBridge:
                     student_batch_id=int(batch_id),
                     branch_id=int(branch_id),
                     branch_name='الجامعة',
-                    college_id=int(branch_id),
+                    college_id=int(college_id),
                     section_id=int(sec_id),
-                    section_name=cls.get_sections_map([sec_id]).get(sec_id, {}).get('name_ar', ''),
+                    section_name=sec_info.get('name_ar', ''),
                     specialization_id=int(spec_id),
-                    specialization_name=specs.get(spec_id, {}).get('name_ar', ''),
+                    specialization_name=spec_info.get('name_ar', ''),
                     level_number=int(level_no),
                     academic_year_id=int(acad_year_id),
                     student_status=int(s_status),
+                    study_type=int(s_study_type or 1),
                 )
         except Exception:
             return None
@@ -625,60 +796,133 @@ class UMSIntegrationBridge:
 
     @classmethod
     def _fetch_ums_employee_row(cls, *, user_id: Optional[int] = None, employee_id: Optional[int] = None) -> Optional[dict]:
-        """قراءة بيانات الموظف من جدول employee_affairs_employee في UMS (يدعم employee.id != user.id)."""
-        if not cls._has_table('employee_affairs_employee'):
-            return None
-        try:
-            with connection.cursor() as cursor:
+        """
+        قراءة بيانات الموظف/المشرف من:
+        1. جدول UMS الحقيقي `employee_affairs_employee` (الأعمدة الفعلية: `name_ar`, `fk_department_id` ← `employee_affairs_department.fk_organization_id`)
+           مع توافق خلفي مع الجداول التي تملك `full_name_ar` / `fk_organization_id`.
+        2. جدول البوابة `courses_instructor` عند التشغيل داخل قاعدة البوابة.
+        """
+        if cls._has_table('employee_affairs_employee'):
+            try:
+                emp_cols = cls._table_columns('employee_affairs_employee')
+                name_sel = 'e.name_ar' if 'name_ar' in emp_cols else ('e.full_name_ar' if 'full_name_ar' in emp_cols else "''")
+                has_dept_tbl = cls._has_table('employee_affairs_department') and 'fk_department_id' in emp_cols
+                has_user_tbl = cls._has_table('usermanager_user')
+                if 'fk_organization_id' in emp_cols:
+                    org_sel = 'e.fk_organization_id'
+                    join_sql = ''
+                elif has_dept_tbl and has_user_tbl:
+                    org_sel = 'COALESCE(d.fk_organization_id, u.fk_organization_id)'
+                    join_sql = (
+                        "LEFT JOIN employee_affairs_department d ON d.id = e.fk_department_id\n"
+                        "LEFT JOIN usermanager_user u ON u.id = e.fk_user_id"
+                    )
+                elif has_dept_tbl:
+                    org_sel = 'd.fk_organization_id'
+                    join_sql = "LEFT JOIN employee_affairs_department d ON d.id = e.fk_department_id"
+                elif has_user_tbl:
+                    org_sel = 'u.fk_organization_id'
+                    join_sql = "LEFT JOIN usermanager_user u ON u.id = e.fk_user_id"
+                else:
+                    org_sel = 'NULL'
+                    join_sql = ''
+
                 if employee_id is not None:
-                    cursor.execute(
-                        """
-                        SELECT id, fk_user_id, full_name_ar, fk_organization_id
-                        FROM employee_affairs_employee
-                        WHERE id = %s AND is_deleted = 0
-                        LIMIT 1
-                        """,
-                        [int(employee_id)],
-                    )
+                    where_sql = "e.id = %s"
+                    param = int(employee_id)
                 elif user_id is not None:
-                    cursor.execute(
-                        """
-                        SELECT id, fk_user_id, full_name_ar, fk_organization_id
-                        FROM employee_affairs_employee
-                        WHERE fk_user_id = %s AND is_deleted = 0
-                        LIMIT 1
-                        """,
-                        [int(user_id)],
-                    )
+                    where_sql = "e.fk_user_id = %s"
+                    param = int(user_id)
                 else:
                     return None
-                row = cursor.fetchone()
-                if not row:
+
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""
+                        SELECT e.id, e.fk_user_id, {name_sel}, {org_sel}
+                        FROM employee_affairs_employee e
+                        {join_sql}
+                        WHERE {where_sql} AND e.is_deleted = FALSE
+                        LIMIT 1
+                        """,
+                        [param],
+                    )
+                    row = cursor.fetchone()
+                    if not row:
+                        return None
+                    emp_id, fk_u_id, full_name_ar, org_id = row
+                    is_dept_mgr = False
+                    if cls._has_table('employee_affairs_department'):
+                        try:
+                            cursor.execute(
+                                """
+                                SELECT 1 FROM employee_affairs_department
+                                WHERE fk_employee_manager_id = %s AND is_deleted = FALSE
+                                LIMIT 1
+                                """,
+                                [int(emp_id)],
+                            )
+                            is_dept_mgr = cursor.fetchone() is not None
+                        except Exception:
+                            pass
+                    is_faculty = False
+                    if cls._has_table('postgraduate_studies_facultymember'):
+                        try:
+                            cursor.execute(
+                                """
+                                SELECT 1 FROM postgraduate_studies_facultymember
+                                WHERE fk_employee_id = %s AND is_deleted = FALSE
+                                LIMIT 1
+                                """,
+                                [int(emp_id)],
+                            )
+                            is_faculty = cursor.fetchone() is not None
+                        except Exception:
+                            pass
+                    out = {
+                        'employee_id': int(emp_id),
+                        'user_id': int(fk_u_id) if fk_u_id else None,
+                        'full_name_ar': full_name_ar,
+                        'branch_id': int(org_id) if org_id else None,
+                        'is_department_head': is_dept_mgr,
+                    }
+                    if is_faculty:
+                        out['is_supervisor_eligible'] = True
+                    return out
+            except Exception:
+                return None
+
+        # دعم قاعدة بيانات البوابة (courses_instructor) عند غياب employee_affairs_employee
+        if cls._has_table('courses_instructor'):
+            try:
+                inst_cols = cls._table_columns('courses_instructor')
+                name_sel = 'name_ar' if 'name_ar' in inst_cols else ('full_name_ar' if 'full_name_ar' in inst_cols else "''")
+                org_sel = 'fk_org_id' if 'fk_org_id' in inst_cols else ('fk_organization_id' if 'fk_organization_id' in inst_cols else 'NULL')
+                if employee_id is not None:
+                    where_sql, param = "id = %s", int(employee_id)
+                elif user_id is not None:
+                    where_sql, param = "fk_user_id = %s", int(user_id)
+                else:
                     return None
-                emp_id, fk_u_id, full_name_ar, org_id = row
-                is_dept_mgr = False
-                if cls._has_table('employee_affairs_department'):
-                    try:
-                        cursor.execute(
-                            """
-                            SELECT 1 FROM employee_affairs_department
-                            WHERE fk_employee_manager_id = %s AND is_deleted = 0
-                            LIMIT 1
-                            """,
-                            [int(emp_id)],
-                        )
-                        is_dept_mgr = cursor.fetchone() is not None
-                    except Exception:
-                        pass
-                return {
-                    'employee_id': int(emp_id),
-                    'user_id': int(fk_u_id) if fk_u_id else None,
-                    'full_name_ar': full_name_ar,
-                    'branch_id': int(org_id) if org_id else None,
-                    'is_department_head': is_dept_mgr,
-                }
-        except Exception:
-            return None
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, fk_user_id, {name_sel}, {org_sel} FROM courses_instructor "
+                        f"WHERE {where_sql} AND is_deleted = FALSE LIMIT 1",
+                        [param],
+                    )
+                    row = cursor.fetchone()
+                    if not row:
+                        return None
+                    return {
+                        'employee_id': int(row[0]),
+                        'user_id': int(row[1]) if row[1] else None,
+                        'full_name_ar': row[2],
+                        'branch_id': int(row[3]) if row[3] else None,
+                        'is_supervisor_eligible': True,
+                    }
+            except Exception:
+                return None
+        return None
 
     @classmethod
     def get_employee_by_user(cls, user: User) -> Optional[EmployeeProfileDTO]:
@@ -696,7 +940,7 @@ class UMSIntegrationBridge:
             user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=ums_emp['user_id']).first()
             if user:
                 return cls._build_employee_dto(user, ums_emp=ums_emp)
-        if not cls._has_table('employee_affairs_employee'):
+        if not cls._has_table('employee_affairs_employee') and not cls._has_table('courses_instructor'):
             user = User.objects.select_related('fk_organization', 'fk_user_type').filter(id=employee_id).first()
             if user:
                 return cls._build_employee_dto(user)
@@ -773,7 +1017,7 @@ class UMSIntegrationBridge:
             user_id=user.id,
             username=user.username,
             full_name_ar=emp_meta.get('full_name_ar') or cls.format_user_name(user) or user.username,
-            branch_id=getattr(user, 'fk_organization_id', None),
+            branch_id=emp_meta.get('branch_id') or getattr(user, 'fk_organization_id', None),
             section_id=sec_id,
             section_name=sec_name,
             is_supervisor_eligible=is_supervisor,
@@ -786,7 +1030,7 @@ class UMSIntegrationBridge:
         clean_ids = list({int(eid) for eid in employee_ids if eid})
         if not clean_ids:
             return {}
-        if cls._has_table('employee_affairs_employee'):
+        if cls._has_table('employee_affairs_employee') or cls._has_table('courses_instructor'):
             out: Dict[int, EmployeeProfileDTO] = {}
             for eid in clean_ids:
                 dto = cls.get_employee_by_id(eid)

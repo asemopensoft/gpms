@@ -226,12 +226,22 @@ class TestRBACAndPrivilegeEscalation(_P0BaseTestCase):
         self.assertTrue(sup_dto.is_supervisor_eligible)
 
     def test_superuser_and_manager_always_include_r01_even_with_other_groups(self):
-        mgr_with_group = self._create_user(
+        # 1. مدير كلية/جامعة (company_level > 20) مع is_manager=True يحصل على R04 وليس R01 الوطني (عزل الجامعات)
+        college_mgr = self._create_user(
             'mgr_multi', self.ut_employee, self.college, group_en='GPMS Data Entry', is_manager=True
         )
-        roles = GPMSAccessControl.get_user_roles(mgr_with_group)
-        self.assertIn(GPMSRoleChoices.R01_ADMIN, roles)
+        roles = GPMSAccessControl.get_user_roles(college_mgr)
+        self.assertIn(GPMSRoleChoices.R04_UNIVERSITY_ADMIN, roles)
         self.assertIn(GPMSRoleChoices.R03_DATA_ENTRY, roles)
+        self.assertNotIn(GPMSRoleChoices.R01_ADMIN, roles)
+
+        # 2. السوبريوزر (أو مدير بمستوى ADMIN/MINISTRY) يحتفظ دائماً بـ R01 حتى مع مجموعات أخرى
+        super_with_group = self._create_user(
+            'super_multi', self.ut_employee, self.college, group_en='GPMS Data Entry', is_super=True
+        )
+        super_roles = GPMSAccessControl.get_user_roles(super_with_group)
+        self.assertIn(GPMSRoleChoices.R01_ADMIN, super_roles)
+        self.assertIn(GPMSRoleChoices.R03_DATA_ENTRY, super_roles)
 
     def test_require_department_head_for_section_fails_closed(self):
         # مستخدم بدون قسم أو بدون مجموعة رئيس قسم يُرفض

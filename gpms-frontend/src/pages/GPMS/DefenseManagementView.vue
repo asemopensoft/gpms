@@ -2,7 +2,7 @@
   <div class="defense-management-view gpms-page" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
     <GPMSPageHeader
       :title="$t('gpms.defense.title')"
-      :description="$t('gpms.defense.description')"
+      :description="isStudentUser ? $t('gpms.defense.studentDescription') : $t('gpms.defense.description')"
       icon="mdi-account-tie-voice"
       show-refresh
       :loading="loading"
@@ -190,7 +190,7 @@
                 <div v-if="session.online_link" class="gpms-meta-row">
                   <span class="gpms-meta-row__label">
                     <v-icon size="15" color="info">mdi-video-outline</v-icon>
-                    {{ $t('gpms.defense.onlineLinkLabel') }}
+                    {{ $t('gpms.defense.onlineLinkDisplay') }}
                   </span>
                   <span class="gpms-meta-row__value">
                     <a

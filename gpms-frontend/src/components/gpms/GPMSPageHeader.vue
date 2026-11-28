@@ -40,9 +40,11 @@
   </header>
 </template>
 
-<script setup>
-import { useId } from "vue";
+<script>
+let gpmsHeaderIdCounter = 0;
+</script>
 
+<script setup>
 defineProps({
   title: { type: String, required: true },
   description: { type: String, default: "" },
@@ -53,7 +55,7 @@ defineProps({
 });
 defineEmits(["refresh"]);
 
-const titleId = `gpms-title-${useId()}`;
+const titleId = `gpms-title-${++gpmsHeaderIdCounter}`;
 </script>
 
 <style scoped>

@@ -273,26 +273,8 @@ class UMSLookupsAPIView(APIView):
         max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
         supervisor_counts = UMSIntegrationBridge.get_supervisor_active_team_counts()
 
-        student_dto = (
-            UMSIntegrationBridge._build_student_dto_from_user(
-                user,
-                registry=registry,
-                sections_map=sections_map,
-                specs_map=specs_map,
-                default_year=default_year,
-            )
-            if is_student
-            else None
-        )
-        employee_dto = (
-            UMSIntegrationBridge._build_employee_dto(
-                user,
-                registry=registry,
-                sections_map=sections_map,
-            )
-            if not is_student
-            else None
-        )
+        student_dto = UMSIntegrationBridge.get_student_by_user(user) if is_student else None
+        employee_dto = UMSIntegrationBridge.get_employee_by_user(user) if not is_student else None
 
         sections = list(sections_map.values())
         specializations = list(specs_map.values())
@@ -301,15 +283,28 @@ class UMSLookupsAPIView(APIView):
             for k, v in sorted(years_map.items(), reverse=True)
         ]
 
-        # تحميل المستخدمين مع prefetch_related('groups') لتفادي أي N+1 queries
+        # تحميل المستخدمين ضمن نطاق المؤسسة مع سقف آمن (500) لتفادي استهلاك الذاكرة في المنصة الوطنية
         users_qs = (
             User.objects.filter(is_active=True)
             .select_related('fk_organization', 'fk_user_type')
             .prefetch_related('groups')
             .order_by('id')
         )
-        if not is_central and allowed_branch_ids:
-            users_qs = users_qs.filter(fk_organization_id__in=allowed_branch_ids)
+        if not is_central:
+            if allowed_branch_ids:
+                users_qs = users_qs.filter(fk_organization_id__in=allowed_branch_ids)
+            else:
+                users_qs = users_qs.filter(id=user.id)
+        users_list = list(users_qs[:500])
+
+        has_real_student_tbl = (
+            UMSIntegrationBridge._has_table('student_affairs_student')
+            or UMSIntegrationBridge._has_table('students_student')
+        )
+        has_real_emp_tbl = (
+            UMSIntegrationBridge._has_table('employee_affairs_employee')
+            or UMSIntegrationBridge._has_table('courses_instructor')
+        )
 
         supervisors = []
         students = []
@@ -333,11 +328,13 @@ class UMSLookupsAPIView(APIView):
                     'is_eligible': student_dto.is_eligible_status,
                 })
             # الطلاب لا يحتاجون إلا قائمة المشرفين المختصرة بدون تفاصيل حساسة
-            for u in users_qs:
+            for u in users_list:
                 if getattr(u, 'fk_user_type_id', None) == 2:
                     continue
-                emp = UMSIntegrationBridge._build_employee_dto(
-                    u, registry=registry, sections_map=sections_map
+                emp = (
+                    UMSIntegrationBridge.get_employee_by_user(u)
+                    if has_real_emp_tbl
+                    else UMSIntegrationBridge._build_employee_dto(u, registry=registry, sections_map=sections_map)
                 )
                 if emp and emp.is_supervisor_eligible:
                     supervisors.append({
@@ -351,7 +348,7 @@ class UMSLookupsAPIView(APIView):
                         'max_teams_limit': max_teams_limit,
                     })
         else:
-            for u in users_qs:
+            for u in users_list:
                 u_groups = UMSIntegrationBridge._get_user_active_group_names(u)
                 u_is_student = (
                     getattr(u, 'fk_user_type_id', None) == 2
@@ -360,12 +357,16 @@ class UMSLookupsAPIView(APIView):
                     or 'مجموعة الطلاب' in u_groups
                 )
                 if u_is_student:
-                    stu = UMSIntegrationBridge._build_student_dto_from_user(
-                        u,
-                        registry=registry,
-                        sections_map=sections_map,
-                        specs_map=specs_map,
-                        default_year=default_year,
+                    stu = (
+                        UMSIntegrationBridge.get_student_by_user(u)
+                        if has_real_student_tbl
+                        else UMSIntegrationBridge._build_student_dto_from_user(
+                            u,
+                            registry=registry,
+                            sections_map=sections_map,
+                            specs_map=specs_map,
+                            default_year=default_year,
+                        )
                     )
                     if stu:
                         students.append({
@@ -384,8 +385,10 @@ class UMSLookupsAPIView(APIView):
                             'is_eligible': stu.is_eligible_status,
                         })
                 else:
-                    emp = UMSIntegrationBridge._build_employee_dto(
-                        u, registry=registry, sections_map=sections_map
+                    emp = (
+                        UMSIntegrationBridge.get_employee_by_user(u)
+                        if has_real_emp_tbl
+                        else UMSIntegrationBridge._build_employee_dto(u, registry=registry, sections_map=sections_map)
                     )
                     if emp and emp.is_supervisor_eligible:
                         supervisors.append({
@@ -399,6 +402,10 @@ class UMSLookupsAPIView(APIView):
                             'active_teams_count': supervisor_counts.get(emp.employee_id, 0),
                             'max_teams_limit': max_teams_limit,
                         })
+
+        branches_qs = Organization.objects.filter(is_deleted=False).order_by('id')
+        if not is_central:
+            branches_qs = branches_qs.filter(id__in=allowed_branch_ids) if allowed_branch_ids else branches_qs.none()
 
         return ResponseHandler.success(
             data={
@@ -448,9 +455,7 @@ class UMSLookupsAPIView(APIView):
                 'supervisors': supervisors,
                 'students': students,
                 'branches': list(
-                    Organization.objects.filter(is_deleted=False)
-                    .order_by('id')
-                    .values('id', 'name_ar', 'name_en', 'company_level', 'fk_parent_organization_id')
+                    branches_qs.values('id', 'name_ar', 'name_en', 'company_level', 'fk_parent_organization_id')
                 ),
             }
         )

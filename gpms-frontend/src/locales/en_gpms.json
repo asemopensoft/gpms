@@ -193,6 +193,7 @@
       "heroSubtitle": "Explore projects matching your major, career tracks, ecosystem, and shared services, or contact project administration",
       "suggestIdeaBtn": "Suggest a Project Idea",
       "myTeamBtn": "My Team & Projects",
+      "myProposalBtn": "Project Proposal",
       "tabEligible": "Eligible Projects",
       "tabTracks": "Tracks & Career Paths",
       "tabEcosystem": "Ecosystem & Shared Services",
@@ -262,7 +263,7 @@
       "emptyEligibleDesc": "Published projects matching your major and academic level will appear here.",
       "emptyTracksTitle": "No Project Tracks Configured Yet",
       "emptyInquiriesDesc": "No inquiries recorded yet. Use the form beside this panel to send a new inquiry.",
-      "emailPlaceholder": "name@university.edu",
+      "emailPlaceholder": "name{'@'}university.edu",
       "nodeTypes": {
         "institution": "Academic Institution",
         "faculty": "Faculty",
@@ -425,8 +426,11 @@
     },
     "teams": {
       "title": "Project Teams Management & Approval",
+      "studentTitle": "Project Teams & My Team",
       "description": "Manage student teams lifecycle: formation, section assignment, approval & supervisor assignment, join/withdrawal, and completion.",
+      "studentDescription": "Track your team members, invitations, and project approval stages.",
       "pickProjectBtn": "Select Project & Form Team",
+      "goToMyTeamBtn": "View My Active Team",
       "searchLabel": "Search by team ID, project title, supervisor, or department",
       "emptyTitle": "No teams in this stage currently",
       "emptySubtitle": "Select another stage tab above to view teams in different lifecycle stages.",
@@ -577,6 +581,8 @@
     "requests": {
       "title": "Team Requests Inbox (Join & Withdrawal)",
       "description": "Review and decide on student team join requests and formal withdrawal requests",
+      "studentDescription": "Track the status of your join and withdrawal requests.",
+      "awaitingReviewHint": "Awaiting department or representative review",
       "joinTab": "Join Requests",
       "withdrawalTab": "Withdrawal Requests",
       "statusFilterLabel": "Request Status:",
@@ -1270,6 +1276,7 @@
     "defense": {
       "title": "Defense Committees & Sessions",
       "description": "Manage examination committees (with conflict-of-interest checks), schedule defense sessions, and record minutes and revisions.",
+      "studentDescription": "View your team's defense schedule, room, meeting link, and examination committee.",
       "sessionsTab": "Defense Sessions",
       "committeesTab": "Defense Committees",
       "searchLabel": "Search by team ID, project title, committee, or room...",
@@ -1290,6 +1297,7 @@
       "locationLabel": "Room / Location",
       "locationPlaceholder": "e.g., Main Auditorium - Engineering Hall",
       "onlineLinkLabel": "Online Meeting Link (Optional)",
+      "onlineLinkDisplay": "Online Meeting Link",
       "joinOnlineLink": "Join Online Session",
       "examinersLabel": "Committee Examiners",
       "minutesLabel": "Session Minutes",
@@ -1366,6 +1374,7 @@
     "grading": {
       "title": "Grading & Final Evaluation",
       "description": "Configure weighted grading schemes, enter team and individual student scores, and ratify locked final grades.",
+      "studentDescription": "View your ratified final grade and score breakdown for your graduation project.",
       "printBtn": "Print Grade Sheet",
       "createTeamGradeBtn": "New Team Grade Record",
       "createSchemeBtn": "New Grading Scheme",

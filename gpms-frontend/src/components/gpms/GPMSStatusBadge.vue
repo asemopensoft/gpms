@@ -14,11 +14,12 @@
 </template>
 
 <script setup>
-import { computed } from "vue";
-import { useI18n } from "vue-i18n";
+import { computed, getCurrentInstance } from "vue";
 import { getStatusMeta } from "@/utils/gpmsStatus";
 
-const { t } = useI18n();
+// Cross-host i18n helper compatible with both vue-i18n legacy mode (UMS) and composition mode (GPMS/Portal)
+const instance = getCurrentInstance();
+const t = (key, ...args) => (typeof instance?.proxy?.$t === "function" ? instance.proxy.$t(key, ...args) : key);
 
 const props = defineProps({
   /** team | proposal | publication | request | suggestion | roadmapStep | progressUpdate | executed */

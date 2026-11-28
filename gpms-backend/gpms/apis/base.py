@@ -146,16 +146,26 @@ class GPMSScopedMVS(AllMVS):
         )
         if raw_ex_id:
             raw_str = str(raw_ex_id).strip()
+            # 1. مطابقة مع UserOrganization للمستخدم إن وجد (سياق البوابة / UMS)
+            user_orgs = getattr(user, 'user_organizations', None) if user else None
+            if user_orgs is not None:
+                try:
+                    uo_model = user_orgs.model
+                    if raw_str.isdigit():
+                        # قد يرسل UMS معرّف سجل UserOrganization الرقمي عبر X-Organization-User-Id
+                        uo = user_orgs.filter(id=int(raw_str), is_deleted=False).values_list('fk_organization_id', flat=True).first()
+                        if uo:
+                            return int(uo)
+                    elif hasattr(uo_model, 'ex_id'):
+                        uo = user_orgs.filter(ex_id=raw_str, is_deleted=False).values_list('fk_organization_id', flat=True).first()
+                        if uo:
+                            return int(uo)
+                except Exception:
+                    pass
             if raw_str.isdigit():
                 return int(raw_str)
+            # 2. مطابقة مع Organization.ex_id مباشرة (معزولة عن أي خطأ في UserOrganization)
             try:
-                # 1. مطابقة مع UserOrganization.ex_id للمستخدم إن وجد (سياق البوابة / UMS)
-                user_orgs = getattr(user, 'user_organizations', None) if user else None
-                if user_orgs is not None:
-                    uo = user_orgs.filter(ex_id=raw_str).values_list('fk_organization_id', flat=True).first()
-                    if uo:
-                        return int(uo)
-                # 2. مطابقة مع Organization.ex_id مباشرة
                 from OpenSoftCoreV41.common.models.Branch import Organization
                 org_pk = Organization.objects.filter(
                     ex_id=raw_str,
@@ -169,19 +179,27 @@ class GPMSScopedMVS(AllMVS):
 
     @staticmethod
     def _expand_org_with_children(org_id: int):
-        """إرجاع معرف المؤسسة مع جميع الكليات/الفروع التابعة لها مباشرة."""
+        """إرجاع معرف المؤسسة مع جميع الكليات والفروع التابعة لها للأسفل عبر الشجرة بالكامل (BFS — بدون أي تسريب للأعلى)."""
         scoped = [int(org_id)]
+        visited = {int(org_id)}
         try:
             from OpenSoftCoreV41.common.models.Branch import Organization
-            children = list(
-                Organization.objects.filter(
-                    fk_parent_organization_id=org_id,
-                    is_deleted=False,
-                ).values_list('id', flat=True)
-            )
-            for cid in children:
-                if cid not in scoped:
-                    scoped.append(cid)
+            frontier = [int(org_id)]
+            while frontier:
+                children = list(
+                    Organization.objects.filter(
+                        fk_parent_organization_id__in=frontier,
+                        is_deleted=False,
+                    ).values_list('id', flat=True)
+                )
+                next_frontier = []
+                for cid in children:
+                    cid_int = int(cid)
+                    if cid_int not in visited:
+                        visited.add(cid_int)
+                        scoped.append(cid_int)
+                        next_frontier.append(cid_int)
+                frontier = next_frontier
         except Exception:
             pass
         return scoped

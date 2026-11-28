@@ -185,7 +185,7 @@
               prepend-icon="mdi-file-document-outline"
               @click="$router.push({ name: 'gpms-proposals' })"
             >
-              {{ $t('gpms.proposals.title') }}
+              {{ $t('gpms.portal.myProposalBtn') }}
             </v-btn>
             <v-btn
               v-if="canAccess('gpms-yearly-roadmaps') && nextRecommendedStep.routeName !== 'gpms-yearly-roadmaps'"

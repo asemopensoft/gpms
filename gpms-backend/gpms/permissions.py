@@ -98,13 +98,22 @@ class GPMSAccessControl:
         ):
             roles.add(GPMSRoleChoices.R02_MINISTRY)
 
-        # 7. المدير العام للنظام (R01) — يشمل دائماً السوبريوزر والمدير حتى مع وجود مجموعات أخرى
+        # 7. المدير العام للنظام (R01) مقابل مدير الجامعة/الكلية (R04)
+        # في OpenSoftCoreV41 يحصل كل مدير جامعة أو كلية (company_level >= 50) على is_manager=True؛
+        # لذا يُمنح R01 المركزي فقط لـ is_superuser أو مجموعة R01 الصريحة أو is_manager بمستوى ADMIN/MINISTRY (<= 20).
+        # أما is_manager على مستوى جامعة/كلية/مديرية (> 20) فيحصل على R04_UNIVERSITY_ADMIN معزولاً بجامعته فقط.
+        if getattr(user, 'is_manager', False):
+            org_level = getattr(getattr(user, 'fk_organization', None), 'company_level', None)
+            if org_level is not None and int(org_level) <= 20:
+                roles.add(GPMSRoleChoices.R01_ADMIN)
+            else:
+                roles.add(GPMSRoleChoices.R04_UNIVERSITY_ADMIN)
+
         if (
             'r01' in group_names
             or 'gpms administrators' in group_names
             or 'مجموعة مديري gpms' in group_names
             or getattr(user, 'is_superuser', False)
-            or getattr(user, 'is_manager', False)
         ):
             roles.add(GPMSRoleChoices.R01_ADMIN)
 
@@ -135,7 +144,6 @@ class GPMSAccessControl:
             return False
         return (
             getattr(user, 'is_superuser', False)
-            or getattr(user, 'is_manager', False)
             or cls.is_central_actor(user)
         )
 
@@ -155,23 +163,48 @@ class GPMSAccessControl:
 
     @classmethod
     def get_user_branch_ids(cls, user) -> List[int]:
-        """استرجاع معرفات الفروع/الجامعات التابعة لنطاق المستخدم"""
+        """
+        استرجاع معرفات الفروع/الجامعات التابعة لنطاق المستخدم (للأسفل فقط عبر الشجرة — بدون تسريب للأب).
+        يطابق BranchScopeViewSetMixin في UMS: يجمع fk_organization + user_organizations ويتوسع للأسفل عبر BFS.
+        """
         if not user or not getattr(user, 'is_authenticated', False):
             return []
-        branch_ids = set()
+        seed_ids = set()
         org_id = getattr(user, 'fk_organization_id', None)
         if org_id:
-            branch_ids.add(org_id)
-            try:
-                from OpenSoftCoreV41.common.models.Branch import Organization
-                org = Organization.objects.filter(id=org_id).first()
-                if org:
-                    if org.fk_parent_organization_id:
-                        branch_ids.add(org.fk_parent_organization_id)
-                    children = Organization.objects.filter(fk_parent_organization_id=org_id).values_list('id', flat=True)
-                    branch_ids.update(children)
-            except Exception:
-                pass
+            seed_ids.add(int(org_id))
+        try:
+            user_orgs = getattr(user, 'user_organizations', None)
+            if user_orgs is not None:
+                for uo_org_id in user_orgs.filter(is_deleted=False).values_list('fk_organization_id', flat=True):
+                    if uo_org_id:
+                        seed_ids.add(int(uo_org_id))
+        except Exception:
+            pass
+
+        if not seed_ids:
+            return []
+
+        branch_ids = set(seed_ids)
+        try:
+            from OpenSoftCoreV41.common.models.Branch import Organization
+            frontier = list(seed_ids)
+            while frontier:
+                children = list(
+                    Organization.objects.filter(
+                        fk_parent_organization_id__in=frontier,
+                        is_deleted=False,
+                    ).values_list('id', flat=True)
+                )
+                next_frontier = []
+                for cid in children:
+                    cid_int = int(cid)
+                    if cid_int not in branch_ids:
+                        branch_ids.add(cid_int)
+                        next_frontier.append(cid_int)
+                frontier = next_frontier
+        except Exception:
+            pass
         return list(branch_ids)
 
     @classmethod

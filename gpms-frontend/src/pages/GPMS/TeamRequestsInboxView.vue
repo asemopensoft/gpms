@@ -2,7 +2,7 @@
   <div class="team-requests-inbox gpms-page" :dir="$i18n.locale === 'ar' ? 'rtl' : 'ltr'">
     <GPMSPageHeader
       :title="$t('gpms.requests.title')"
-      :description="$t('gpms.requests.description')"
+      :description="studentProfile ? $t('gpms.requests.studentDescription') : $t('gpms.requests.description')"
       icon="mdi-inbox-arrow-down"
       show-refresh
       :loading="loading"
@@ -177,8 +177,13 @@
               </v-btn>
             </template>
 
-            <!-- VQA-023: Unified BiDi-safe ISO date format (YYYY-MM-DD) -->
-            <span v-else class="text-caption text-medium-emphasis font-weight-medium">
+            <!-- Pending hint when user can neither decide nor cancel -->
+            <span v-else-if="req.status === 1 && !canCancelRequest(req)" class="text-caption text-medium-emphasis font-weight-medium">
+              {{ $t('gpms.requests.awaitingReviewHint') }}
+            </span>
+
+            <!-- VQA-023: Unified BiDi-safe ISO date format (YYYY-MM-DD) — only for decided requests -->
+            <span v-else-if="req.status !== 1" class="text-caption text-medium-emphasis font-weight-medium">
               <template v-if="req.reviewed_at">
                 {{ $t('gpms.requests.decidedAt', { date: '' }).trim() }}
                 <span class="gpms-date">{{ formatDate(req.reviewed_at) }}</span>
@@ -332,12 +337,21 @@ export default {
       this.loading = false;
     },
     canCancelRequest(req) {
-      // Only students (or the central roles) may cancel; the backend enforces ownership.
-      if (!this.studentProfile) return false;
-      if (this.activeTab === "join" && req.fk_student_id != null && this.studentProfile.student_id != null) {
+      // Only the student who owns the request may cancel it (backend enforces ownership too).
+      if (!this.studentProfile || !req) return false;
+      if (this.activeTab === "join") {
+        if (req.fk_student_id != null && this.studentProfile.student_id != null) {
+          return Number(req.fk_student_id) === Number(this.studentProfile.student_id);
+        }
+        return false;
+      }
+      if (req.fk_student_id != null && this.studentProfile.student_id != null) {
         return Number(req.fk_student_id) === Number(this.studentProfile.student_id);
       }
-      return true;
+      if (req.academic_no && this.studentProfile.academic_no) {
+        return String(req.academic_no).trim() === String(this.studentProfile.academic_no).trim();
+      }
+      return false;
     },
     async cancelRequest(req) {
       this.actionLoading = true;
