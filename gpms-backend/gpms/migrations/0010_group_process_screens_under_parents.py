@@ -30,7 +30,11 @@ def group_process_screens(apps, schema_editor):
     System = apps.get_model('screens', 'System')
     Screen = apps.get_model('screens', 'Screen')
 
-    sys1 = System.objects.filter(id=1).first() or System.objects.first()
+    sys1 = (
+        System.objects.filter(name_en__in=['GPMS System', 'GPMS']).order_by('id').first()
+        or System.objects.filter(id=1).first()
+        or System.objects.first()
+    )
     if not sys1:
         return
 

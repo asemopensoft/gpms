@@ -28,6 +28,8 @@ from OpenSoftCoreV41.usermanager.models.Group import CustomGroup
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / 'fixtures' / 'gpms_screens_manifest.json'
 PORTAL_USER_TYPES = {2, 5}  # 2=طالب (R07), 5=مدرس/مشرف (R06)
 PORTAL_GROUPS = {'GPMS Students', 'GPMS Supervisors'}
+# شاشات إدارة المستخدمين المكررة للتشغيل المستقل فقط — في UMS توجد ضمن نظام «12 — إدارة المستخدمين» ولا يجوز سرقتها أو تكرارها
+UMS_EXCLUDED_STANDALONE_ROUTES = {'gpms-users', 'gpms-user-types', 'gpms-groups'}
 
 
 class Command(BaseCommand):
@@ -54,8 +56,10 @@ class Command(BaseCommand):
 
     def _select_target_routes(self, manifest: dict, target: str) -> set:
         all_screens = manifest.get('screens') or []
-        if target in ('all', 'ums'):
+        if target == 'all':
             return {s['route'] for s in all_screens}
+        if target == 'ums':
+            return {s['route'] for s in all_screens if s['route'] not in UMS_EXCLUDED_STANDALONE_ROUTES}
 
         # Portal profile: screens accessible to Student (2) or Teacher/Supervisor (5) + parent folders + related PROCESS screens
         uts = manifest.get('user_type_screens') or {}
@@ -64,6 +68,8 @@ class Command(BaseCommand):
 
         selected = set()
         for route, ut_ids in uts.items():
+            if route in UMS_EXCLUDED_STANDALONE_ROUTES:
+                continue
             if set(ut_ids).intersection(PORTAL_USER_TYPES):
                 selected.add(route)
 
@@ -95,19 +101,31 @@ class Command(BaseCommand):
         target = options['target']
         target_routes = self._select_target_routes(manifest, target)
 
-        system, sys_created = System.objects.update_or_create(
-            name_en='GPMS System',
-            defaults={
-                'name_ar': 'نظام إدارة المشاريع البحثية والتخرج',
-                'is_main': True,
-                'icon': 'mdi-school',
-                'is_deleted': False,
-                'for_admin': True,
-                'for_ministry': True,
-                'for_company': True,
-                'for_college': True,
-            },
+        sys_defaults = {
+            'name_ar': 'إدارة مشاريع التخرج',
+            'name_en': 'GPMS System',
+            'description': 'إدارة مشاريع التخرج والفرق البحثية، الإشراف الأكاديمي، لجان المناقشة، وتقييم النتائج.',
+            'is_main': True,
+            'icon': 'mdi-school',
+            'is_deleted': False,
+            'for_admin': True,
+            'for_ministry': True,
+            'for_governorate': True,
+            'for_company': True,
+            'for_college': True,
+        }
+        system = (
+            System.objects.filter(name_en='GPMS System', is_deleted=False).first()
+            or System.objects.filter(name_en='GPMS', is_deleted=False).first()
         )
+        if system is None:
+            system = System.objects.create(**sys_defaults)
+            sys_created = True
+        else:
+            for field, val in sys_defaults.items():
+                setattr(system, field, val)
+            system.save()
+            sys_created = False
         self.stdout.write(
             f"[GPMS System] {'Created' if sys_created else 'Verified'} System id={system.id} ({system.name_en})"
         )
@@ -124,10 +142,17 @@ class Command(BaseCommand):
         def upsert_screen(item: dict):
             nonlocal created_screens, updated_screens
             parent = route_to_screen.get(item.get('parent_route')) if item.get('parent_route') else None
-            # Match by route first; fallback to unique view name to avoid unique(view) violations
+            # Match by route first; fallback to unique view name ONLY within GPMS System (never steal a foreign UMS system's screen!)
             existing = Screen.objects.filter(route=item['route'], is_deleted=False).first()
+            if existing is not None and existing.fk_default_system_id not in (None, system.id):
+                # Do not overwrite a screen owned by another system
+                return
             if existing is None and item.get('view'):
-                existing = Screen.objects.filter(view=item['view'], is_deleted=False).first()
+                foreign_view = Screen.objects.filter(view=item['view'], is_deleted=False).exclude(fk_default_system=system).first()
+                if foreign_view is not None:
+                    # Another UMS system already owns this unique view (e.g. UserMVS); skip cleanly
+                    return
+                existing = Screen.objects.filter(view=item['view'], fk_default_system=system, is_deleted=False).first()
 
             defaults = {
                 'route': item['route'],
@@ -138,11 +163,15 @@ class Command(BaseCommand):
                 'name_en': item['name_en'],
                 'icon': item.get('icon') or 'mdi-circle-small',
                 'screen_type': item.get('screen_type', 1),
+                'order_in_default_system': item.get('order') or 1,
                 'fk_default_system': system,
                 'fk_parent_screen': parent,
                 'back_end_link': item.get('back_end_link'),
+                'type_of_main_system': 'access-login-role-university-management-system',
+                'company_level': 50,
                 'for_admin': bool(item.get('for_admin', True)),
                 'for_ministry': bool(item.get('for_ministry', True)),
+                'for_governorate': True,
                 'for_company': bool(item.get('for_company', True)),
                 'for_college': bool(item.get('for_college', True)),
                 'is_active': True,

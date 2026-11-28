@@ -3,7 +3,7 @@
     {
       "route": "gpms-dashboard",
       "path": "gpms/dashboard",
-      "component": "DashBoard",
+      "component": "GPMSDashboardView",
       "view": "GPMSDashboardAPIView",
       "name_ar": "لوحة متابعة المشاريع",
       "name_en": "Projects Dashboard",

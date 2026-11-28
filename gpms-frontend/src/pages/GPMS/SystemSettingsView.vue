@@ -306,6 +306,8 @@ export default {
       selectedBranchId: null,
       branchesList: [],
       academicYearsList: [],
+      umsCurrentAcademicYearId: null,
+      umsCurrentAcademicYearLabel: "",
       rawSettings: [],
       originalValues: {},
       draftValues: {},
@@ -414,6 +416,10 @@ export default {
         const lookData = lookRes?.data?.data || {};
         this.branchesList = Array.isArray(lookData.branches) ? lookData.branches : [];
         this.academicYearsList = Array.isArray(lookData.academic_years) ? lookData.academic_years : [];
+        const activeYearId = lookData.policies?.current_academic_year_id ?? this.academicYearsList[0]?.id ?? null;
+        const activeYearObj = this.academicYearsList.find((y) => Number(y.id) === Number(activeYearId)) || this.academicYearsList[0];
+        this.umsCurrentAcademicYearId = activeYearId;
+        this.umsCurrentAcademicYearLabel = activeYearObj?.label || "";
         await this.fetchSettings();
       } finally {
         this.loading = false;
@@ -478,19 +484,25 @@ export default {
         if (v === null || v === undefined) return item.defaultVal;
         return ["true", "1", "yes"].includes(String(v).toLowerCase());
       }
-      if (item.type === "number" || item.type === "academic_year_id") {
+      if (item.type === "academic_year_id") {
+        const num = Number(v);
+        if (!Number.isNaN(num) && v !== null && v !== undefined && v !== "") return num;
+        return this.umsCurrentAcademicYearId ?? item.defaultVal;
+      }
+      if (item.type === "number") {
         const num = Number(v);
         return Number.isNaN(num) ? item.defaultVal : num;
       }
       if (item.type === "academic_year_obj") {
+        const fallbackLabel = this.umsCurrentAcademicYearLabel || item.defaultVal.year;
         if (v && typeof v === "object") {
           return {
-            year: v.year || "2026/2027",
+            year: v.year || fallbackLabel,
             semester: Number(v.semester) || 1,
             is_active: v.is_active !== false,
           };
         }
-        return { ...item.defaultVal };
+        return { ...item.defaultVal, year: fallbackLabel };
       }
       return v ?? item.defaultVal;
     },

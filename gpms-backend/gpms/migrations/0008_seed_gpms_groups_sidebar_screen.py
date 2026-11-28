@@ -14,8 +14,11 @@ def seed_groups_sidebar_screen(apps, schema_editor):
     UserTypeScreens = apps.get_model('screens', 'UserTypeScreens')
     CustomGroup = apps.get_model('usermanager', 'CustomGroup')
 
-    # التأكد من وجود الشاشة الأب (إعدادات المنظومة والتدقيق) في النظام 1
-    parent_screen = Screen.objects.filter(id=28, is_deleted=False).first()
+    # التأكد من وجود الشاشة الأب (إعدادات المنظومة والتدقيق) عبر المسار دون الاعتماد على id ثابت
+    parent_screen = (
+        Screen.objects.filter(route='gpms-settings-group', is_deleted=False).first()
+        or Screen.objects.filter(name_en='Settings & Content', is_deleted=False).first()
+    )
     if not parent_screen:
         return
 
@@ -49,9 +52,10 @@ def seed_groups_sidebar_screen(apps, schema_editor):
         }
     )
 
-    # 2. ربط UserTypeScreens للمديرين/الموظفين (1=public, 3=employee, 5=teacher)
+    # 2. ربط UserTypeScreens للمديرين/الموظفين (1=public, 3=employee, 5=teacher) عبر المسار فقط
     user_mgmt_screens = list(Screen.objects.filter(
-        id__in=[32, 33, 34, 35, 36, groups_screen.id],
+        route__in=['gpms-groups', 'gpms-users', 'gpms-user-types'],
+        fk_default_system_id=parent_screen.fk_default_system_id,
         is_deleted=False,
     ))
 

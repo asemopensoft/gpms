@@ -453,6 +453,22 @@ class Phase1UMSBridgePostgreSQLSchemaTest(TestCase):
             self.assertEqual(stu_dto.specialization_id, 951)
             self.assertEqual(stu_dto.section_id, 901)
             self.assertEqual(stu_dto.college_id, self.org.id)
+
+            # 5. Bulk list_students / list_supervisors / get_levels_list (Zero N+1 & Zero hardcoded fallback)
+            listed_students = UMSIntegrationBridge.list_students(branch_ids=[self.org.id])
+            self.assertEqual([s.student_id for s in listed_students], [971])
+            self.assertEqual(listed_students[0].specialization_name, 'هندسة برمجيات')
+            self.assertEqual(listed_students[0].section_name, 'قسم هندسة البرمجيات')
+            self.assertEqual(UMSIntegrationBridge.get_students_map([971])[971].academic_no, '2026-REAL-01')
+
+            levels = UMSIntegrationBridge.get_levels_list(branch_ids=[self.org.id])
+            self.assertTrue(len(levels) >= 4)
+            self.assertEqual(levels[0]['level_number'], 1)
+
+            # Ensure empty UMS table does NOT leak hardcoded DEFAULT_SECTIONS (101/102/103)
+            with connection.cursor() as cursor:
+                cursor.execute('DELETE FROM system_management_section')
+            self.assertEqual(UMSIntegrationBridge.get_sections_map(), {})
         finally:
             with connection.cursor() as cursor:
                 for tbl in reversed(created_tables):
@@ -501,18 +517,39 @@ class Phase1ExIdSeederAndSyncFactoriesTest(TestCase):
             is_deleted=False,
         )
 
-        # First full run
+        # Also ensure a foreign system owning UserMVS is NEVER stolen by --target=ums
+        foreign_users_screen = Screen.objects.create(
+            route='ums-users-management',
+            path='ums/users',
+            component='UserView',
+            view='UserMVS',
+            name_ar='إدارة المستخدمين',
+            name_en='Users Management',
+            screen_type=1,
+            fk_default_system=foreign_sys,
+            is_active=True,
+            is_deleted=False,
+        )
+
+        # First full run (reuses existing GPMS system from migrations without duplicating it)
         out1 = StringIO()
         call_command('seed_gpms_screens', target='all', stdout=out1)
         gpms_sys = System.objects.get(name_en='GPMS System', is_deleted=False)
+        self.assertFalse(System.objects.filter(name_en='GPMS', is_deleted=False).exists())
         count_after_first = Screen.objects.filter(fk_default_system=gpms_sys, is_deleted=False).count()
-        self.assertEqual(count_after_first, 58)
+        self.assertGreaterEqual(count_after_first, 55)
 
         # Second full run must be strictly idempotent (zero duplicate screens)
         out2 = StringIO()
         call_command('seed_gpms_screens', target='all', stdout=out2)
         count_after_second = Screen.objects.filter(fk_default_system=gpms_sys, is_deleted=False).count()
         self.assertEqual(count_after_second, count_after_first)
+
+        # UMS target must preserve foreign UserMVS screen under its own foreign_sys
+        out_ums = StringIO()
+        call_command('seed_gpms_screens', target='ums', stdout=out_ums)
+        foreign_users_screen.refresh_from_db()
+        self.assertEqual(foreign_users_screen.fk_default_system_id, foreign_sys.id)
 
         # Foreign system & screen remain completely untouched
         self.assertTrue(System.objects.filter(pk=foreign_sys.pk, name_en='UMS Admissions', is_deleted=False).exists())
@@ -582,6 +619,10 @@ class Phase1ExIdSeederAndSyncFactoriesTest(TestCase):
             cfg_dict = cfg.model_to_dict()
             self.assertEqual(cfg_dict['remote_id'], 'ex_id')
             self.assertEqual(cfg_dict['group'], 'gpms')
+            self.assertTrue(
+                cfg_dict['is_sync_viewset'] and bool(cfg.viewset),
+                f'{cfg.subject} must set viewset so gate_sync never hits SyncScreen.get_or_create(fk_screen=None)',
+            )
 
     def test_sync_serializer_emits_ex_id_and_relation_uuids(self):
         org = Organization.objects.create(

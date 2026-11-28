@@ -512,6 +512,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             model_class=SuggestedProjectSpecialization,
             priority=80,
             remote_prefix_url='api/gpms/sync/suggested-project-specialization',
+            viewset='gpms.apis.projects.SuggestedProjectMVS',
             label='GPMS — تخصصات المشاريع المقترحة',
         ),
         _reg(
@@ -519,6 +520,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             model_class=SuggestedProjectLevel,
             priority=90,
             remote_prefix_url='api/gpms/sync/suggested-project-level',
+            viewset='gpms.apis.projects.SuggestedProjectMVS',
             label='GPMS — مستويات المشاريع المقترحة',
         ),
         _reg(
@@ -527,6 +529,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             priority=100,
             branch_field='fk_branch',
             remote_prefix_url='api/gpms/sync/suggested-project-university',
+            viewset='gpms.apis.projects.SuggestedProjectMVS',
             label='GPMS — جامعات المشاريع المقترحة',
         ),
         _reg(
@@ -534,6 +537,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             model_class=ProjectTag,
             priority=110,
             remote_prefix_url='api/gpms/sync/project-tag',
+            viewset='gpms.apis.projects.SuggestedProjectMVS',
             label='GPMS — وسوم المشاريع',
         ),
 
@@ -764,6 +768,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             branch_field='fk_meeting__fk_branch',
             can_pull=True,
             remote_prefix_url='api/gpms/sync/meeting-attendance',
+            viewset='gpms.apis.supervision.SupervisionMeetingMVS',
             label='GPMS — حضور اجتماعات الإشراف',
         ),
         _reg(
@@ -797,6 +802,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             priority=410,
             branch_field='fk_proposal__fk_team__fk_branch',
             remote_prefix_url='api/gpms/sync/proposal-chair-decision',
+            viewset='gpms.apis.proposals.StudentProposalMVS',
             label='GPMS — قرارات رئيس القسم على البروبوزل',
         ),
         _reg(
@@ -814,6 +820,7 @@ def get_gpms_sync_models() -> List[RegisterModelType]:
             priority=430,
             branch_field='fk_committee__fk_branch',
             remote_prefix_url='api/gpms/sync/defense-committee-member',
+            viewset='gpms.apis.defense.DefenseCommitteeMVS',
             label='GPMS — أعضاء لجان المناقشة',
         ),
         _reg(

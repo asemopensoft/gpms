@@ -1063,6 +1063,7 @@ export default {
       tagOptions: [],
       branchOptions: [],
       specializationOptions: [],
+      umsLevelOptions: [],
       studentsOptions: [],
       userRoles: [],
       isCentralUser: false,
@@ -1116,9 +1117,37 @@ export default {
       return this.reviewDecision === 5 || this.reviewDecision === 7;
     },
     academicLevelOptions() {
-      return [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
-        title: this.$t("gpms.projects.academicLevelItem", { level: n }),
-        value: n,
+      const labelByNumber = new Map(
+        (this.umsLevelOptions || []).map((lvl) => [
+          Number(lvl.level_number),
+          pickLocalized(lvl, "name", this.$i18n.locale) ||
+            this.$t("gpms.projects.academicLevelItem", { level: lvl.level_number }),
+        ])
+      );
+      if (!this.formData.is_all_specializations && Array.isArray(this.formData.specialization_ids) && this.formData.specialization_ids.length) {
+        const selectedSpecs = this.specializationOptions.filter((sp) =>
+          this.formData.specialization_ids.includes(sp.id)
+        );
+        const levelSet = new Set();
+        selectedSpecs.forEach((sp) => {
+          const startL = Math.max(1, Number(sp.start_from_level || 1));
+          const maxL = Math.min(8, Number(sp.number_of_levels || 4));
+          for (let n = startL; n <= maxL; n += 1) levelSet.add(n);
+        });
+        if (levelSet.size) {
+          return Array.from(levelSet)
+            .sort((a, b) => a - b)
+            .map((n) => ({
+              title: labelByNumber.get(n) || this.$t("gpms.projects.academicLevelItem", { level: n }),
+              value: n,
+            }));
+        }
+      }
+      return (this.umsLevelOptions || []).map((lvl) => ({
+        title:
+          pickLocalized(lvl, "name", this.$i18n.locale) ||
+          this.$t("gpms.projects.academicLevelItem", { level: lvl.level_number }),
+        value: Number(lvl.level_number),
       }));
     },
     canEditProjects() {
@@ -1191,6 +1220,7 @@ export default {
         this.studentsOptions = Array.isArray(lookData.students) ? lookData.students : [];
         this.branchOptions = Array.isArray(lookData.branches) ? lookData.branches : [];
         this.specializationOptions = Array.isArray(lookData.specializations) ? lookData.specializations : [];
+        this.umsLevelOptions = Array.isArray(lookData.levels) ? lookData.levels : [];
         const uCtx = lookData.current_user;
         if (uCtx) {
           this.userRoles = uCtx.roles || [];

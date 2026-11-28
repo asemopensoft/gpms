@@ -250,9 +250,20 @@ class GPMSDashboardAPIView(APIView):
 class UMSLookupsAPIView(APIView):
     """
     نقطة استعلام موحدة لتزويد واجهة GPMS بجميع المراجع الأكاديمية من UMS
-    مع حماية خصوصية بيانات الطلاب (PII) ومنع N+1 في استعلامات قاعدة البيانات.
+    مباشرة من جداول النظام (الأقسام، التخصصات، المستويات، السنوات، الطلاب، المشرفين)
+    مع حماية خصوصية بيانات الطلاب (PII) ومنع N+1 وسقف 500 مستخدم.
     """
     permission_classes = [IsAuthenticated, CorePermission]
+
+    @staticmethod
+    def _parse_int_param(request, name):
+        raw = request.query_params.get(name)
+        if raw in (None, ''):
+            return None
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
 
     def get(self, request):
         from .base import GPMSScopedMVS
@@ -262,13 +273,29 @@ class UMSLookupsAPIView(APIView):
         roles_list, role_codes = _serialize_user_roles(user)
 
         active_org_id = GPMSScopedMVS._resolve_active_org_id(request, user)
-        allowed_branch_ids = set(GPMSScopedMVS._expand_org_with_children(active_org_id)) if active_org_id else set()
+        branch_param = self._parse_int_param(request, 'branch_id')
+        if is_central and branch_param:
+            active_org_id = branch_param
 
-        # تحميل الجداول المرجعية مرة واحدة لتفادي N+1 وفحص الجداول داخل الحلقة
-        registry = UMSIntegrationBridge._get_custom_registry()
-        sections_map = UMSIntegrationBridge.get_sections_map()
-        specs_map = UMSIntegrationBridge.get_specializations_map()
+        allowed_branch_ids = set(GPMSScopedMVS._expand_org_with_children(active_org_id)) if active_org_id else set()
+        # المركزي يرى جميع الفروع ما لم يختر فرعاً محدداً؛ غير المركزي مقيد بنطاق مؤسسته وفروعها للأدنى فقط
+        if is_central and not branch_param:
+            scope_branch_ids = None
+        else:
+            scope_branch_ids = sorted(allowed_branch_ids)
+
+        search_q = (request.query_params.get('search') or '').strip() or None
+        filter_section_id = self._parse_int_param(request, 'section_id')
+        filter_spec_id = self._parse_int_param(request, 'specialization_id')
+        filter_level_no = self._parse_int_param(request, 'level_number')
+
+        sections_map = UMSIntegrationBridge.get_sections_map(branch_ids=scope_branch_ids)
+        specs_map = UMSIntegrationBridge.get_specializations_map(branch_ids=scope_branch_ids)
         years_map = UMSIntegrationBridge.get_academic_years_map()
+        levels = UMSIntegrationBridge.get_levels_list(
+            branch_ids=scope_branch_ids,
+            specialization_ids=[filter_spec_id] if filter_spec_id else None,
+        )
         default_year = SettingsService.get_current_academic_year_id(branch_id=active_org_id)
         max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
         supervisor_counts = UMSIntegrationBridge.get_supervisor_active_team_counts()
@@ -283,32 +310,29 @@ class UMSLookupsAPIView(APIView):
             for k, v in sorted(years_map.items(), reverse=True)
         ]
 
-        # تحميل المستخدمين ضمن نطاق المؤسسة مع سقف آمن (500) لتفادي استهلاك الذاكرة في المنصة الوطنية
-        users_qs = (
-            User.objects.filter(is_active=True)
-            .select_related('fk_organization', 'fk_user_type')
-            .prefetch_related('groups')
-            .order_by('id')
+        sup_dtos = UMSIntegrationBridge.list_supervisors(
+            branch_ids=scope_branch_ids,
+            section_id=filter_section_id,
+            search=search_q,
+            limit=500,
         )
-        if not is_central:
-            if allowed_branch_ids:
-                users_qs = users_qs.filter(fk_organization_id__in=allowed_branch_ids)
-            else:
-                users_qs = users_qs.filter(id=user.id)
-        users_list = list(users_qs[:500])
-
-        has_real_student_tbl = (
-            UMSIntegrationBridge._has_table('student_affairs_student')
-            or UMSIntegrationBridge._has_table('students_student')
-        )
-        has_real_emp_tbl = (
-            UMSIntegrationBridge._has_table('employee_affairs_employee')
-            or UMSIntegrationBridge._has_table('courses_instructor')
-        )
-
         supervisors = []
-        students = []
+        for emp in sup_dtos:
+            item = {
+                'employee_id': emp.employee_id,
+                'user_id': emp.user_id,
+                'full_name_ar': emp.full_name_ar,
+                'section_id': emp.section_id,
+                'section_name': emp.section_name,
+                'is_department_head': emp.is_department_head,
+                'active_teams_count': supervisor_counts.get(emp.employee_id, 0),
+                'max_teams_limit': max_teams_limit,
+            }
+            if not is_student:
+                item['username'] = emp.username
+            supervisors.append(item)
 
+        students = []
         if is_student:
             # حماية PII: الطالب لا يرى بيانات الطلاب الآخرين مطلقاً (ملفه الشخصي فقط)
             if student_dto:
@@ -319,6 +343,7 @@ class UMSLookupsAPIView(APIView):
                     'full_name_ar': student_dto.full_name_ar,
                     'academic_no': student_dto.academic_no,
                     'student_batch_id': student_dto.student_batch_id,
+                    'branch_id': student_dto.branch_id,
                     'section_id': student_dto.section_id,
                     'section_name': student_dto.section_name,
                     'specialization_id': student_dto.specialization_id,
@@ -327,81 +352,32 @@ class UMSLookupsAPIView(APIView):
                     'status_label': student_dto.status_label,
                     'is_eligible': student_dto.is_eligible_status,
                 })
-            # الطلاب لا يحتاجون إلا قائمة المشرفين المختصرة بدون تفاصيل حساسة
-            for u in users_list:
-                if getattr(u, 'fk_user_type_id', None) == 2:
-                    continue
-                emp = (
-                    UMSIntegrationBridge.get_employee_by_user(u)
-                    if has_real_emp_tbl
-                    else UMSIntegrationBridge._build_employee_dto(u, registry=registry, sections_map=sections_map)
-                )
-                if emp and emp.is_supervisor_eligible:
-                    supervisors.append({
-                        'employee_id': emp.employee_id,
-                        'user_id': emp.user_id,
-                        'full_name_ar': emp.full_name_ar,
-                        'section_id': emp.section_id,
-                        'section_name': emp.section_name,
-                        'is_department_head': emp.is_department_head,
-                        'active_teams_count': supervisor_counts.get(emp.employee_id, 0),
-                        'max_teams_limit': max_teams_limit,
-                    })
         else:
-            for u in users_list:
-                u_groups = UMSIntegrationBridge._get_user_active_group_names(u)
-                u_is_student = (
-                    getattr(u, 'fk_user_type_id', None) == 2
-                    or (getattr(getattr(u, 'fk_user_type', None), 'name_en', '') or '').lower() == 'student'
-                    or 'gpms students' in u_groups
-                    or 'مجموعة الطلاب' in u_groups
-                )
-                if u_is_student:
-                    stu = (
-                        UMSIntegrationBridge.get_student_by_user(u)
-                        if has_real_student_tbl
-                        else UMSIntegrationBridge._build_student_dto_from_user(
-                            u,
-                            registry=registry,
-                            sections_map=sections_map,
-                            specs_map=specs_map,
-                            default_year=default_year,
-                        )
-                    )
-                    if stu:
-                        students.append({
-                            'student_id': stu.student_id,
-                            'user_id': stu.user_id,
-                            'username': stu.username,
-                            'full_name_ar': stu.full_name_ar,
-                            'academic_no': stu.academic_no,
-                            'student_batch_id': stu.student_batch_id,
-                            'section_id': stu.section_id,
-                            'section_name': stu.section_name,
-                            'specialization_id': stu.specialization_id,
-                            'specialization_name': stu.specialization_name,
-                            'level_number': stu.level_number,
-                            'status_label': stu.status_label,
-                            'is_eligible': stu.is_eligible_status,
-                        })
-                else:
-                    emp = (
-                        UMSIntegrationBridge.get_employee_by_user(u)
-                        if has_real_emp_tbl
-                        else UMSIntegrationBridge._build_employee_dto(u, registry=registry, sections_map=sections_map)
-                    )
-                    if emp and emp.is_supervisor_eligible:
-                        supervisors.append({
-                            'employee_id': emp.employee_id,
-                            'user_id': emp.user_id,
-                            'username': emp.username,
-                            'full_name_ar': emp.full_name_ar,
-                            'section_id': emp.section_id,
-                            'section_name': emp.section_name,
-                            'is_department_head': emp.is_department_head,
-                            'active_teams_count': supervisor_counts.get(emp.employee_id, 0),
-                            'max_teams_limit': max_teams_limit,
-                        })
+            stu_dtos = UMSIntegrationBridge.list_students(
+                branch_ids=scope_branch_ids,
+                section_id=filter_section_id,
+                specialization_id=filter_spec_id,
+                level_number=filter_level_no,
+                search=search_q,
+                limit=500,
+            )
+            for stu in stu_dtos:
+                students.append({
+                    'student_id': stu.student_id,
+                    'user_id': stu.user_id,
+                    'username': stu.username,
+                    'full_name_ar': stu.full_name_ar,
+                    'academic_no': stu.academic_no,
+                    'student_batch_id': stu.student_batch_id,
+                    'branch_id': stu.branch_id,
+                    'section_id': stu.section_id,
+                    'section_name': stu.section_name,
+                    'specialization_id': stu.specialization_id,
+                    'specialization_name': stu.specialization_name,
+                    'level_number': stu.level_number,
+                    'status_label': stu.status_label,
+                    'is_eligible': stu.is_eligible_status,
+                })
 
         branches_qs = Organization.objects.filter(is_deleted=False).order_by('id')
         if not is_central:
@@ -451,6 +427,7 @@ class UMSLookupsAPIView(APIView):
                 },
                 'sections': sections,
                 'specializations': specializations,
+                'levels': levels,
                 'academic_years': academic_years,
                 'supervisors': supervisors,
                 'students': students,

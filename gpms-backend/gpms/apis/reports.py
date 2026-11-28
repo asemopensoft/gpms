@@ -152,20 +152,7 @@ def _build_report_data(scope):
     active_org_id = scope['active_org_id']
     branch_ids = scope['branch_ids']
     max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
-    default_year = SettingsService.get_current_academic_year_id(branch_id=active_org_id)
-    registry = UMSIntegrationBridge._get_custom_registry()
-    sections_map = UMSIntegrationBridge.get_sections_map()
-    specs_map = UMSIntegrationBridge.get_specializations_map()
     supervisor_counts = UMSIntegrationBridge.get_supervisor_active_team_counts()
-
-    users_qs = (
-        User.objects.filter(is_active=True)
-        .select_related('fk_organization', 'fk_user_type')
-        .prefetch_related('groups')
-        .order_by('id')
-    )
-    if branch_ids is not None:
-        users_qs = users_qs.filter(fk_organization_id__in=branch_ids) if branch_ids else users_qs.none()
 
     active_student_ids = set(
         TeamMember.objects.filter(
@@ -176,28 +163,13 @@ def _build_report_data(scope):
     )
 
     unassigned_students = []
-    supervisor_workload = []
-
-    for u in users_qs:
-        u_groups = UMSIntegrationBridge._get_user_active_group_names(u)
-        u_is_student = (
-            getattr(u, 'fk_user_type_id', None) == 2
-            or (getattr(getattr(u, 'fk_user_type', None), 'name_en', '') or '').lower() == 'student'
-            or 'gpms students' in u_groups
-            or 'مجموعة الطلاب' in u_groups
+    if scope['supervisor_emp_id'] is None:
+        all_eligible_students = UMSIntegrationBridge.list_students(
+            branch_ids=branch_ids,
+            eligible_only=True,
+            limit=None,
         )
-        if u_is_student:
-            if scope['supervisor_emp_id'] is not None:
-                continue
-            stu = UMSIntegrationBridge._build_student_dto_from_user(
-                u,
-                registry=registry,
-                sections_map=sections_map,
-                specs_map=specs_map,
-                default_year=default_year,
-            )
-            if not stu or not stu.is_eligible_status:
-                continue
+        for stu in all_eligible_students:
             if scope['headed_sections'] is not None and stu.section_id not in scope['headed_sections']:
                 continue
             if stu.student_id not in active_student_ids:
@@ -212,28 +184,29 @@ def _build_report_data(scope):
                     'specialization_name': stu.specialization_name,
                     'level_number': stu.level_number,
                 })
-        else:
-            emp = UMSIntegrationBridge._build_employee_dto(
-                u, registry=registry, sections_map=sections_map
-            )
-            if not emp or not emp.is_supervisor_eligible:
-                continue
-            if scope['supervisor_emp_id'] is not None and emp.employee_id != scope['supervisor_emp_id']:
-                continue
-            if scope['headed_sections'] is not None and emp.section_id not in scope['headed_sections']:
-                continue
-            active_count = supervisor_counts.get(emp.employee_id, 0)
-            util_pct = round((active_count / max_teams_limit) * 100, 1) if max_teams_limit else 0.0
-            supervisor_workload.append({
-                'employee_id': emp.employee_id,
-                'full_name_ar': emp.full_name_ar,
-                'section_id': emp.section_id,
-                'section_name': emp.section_name,
-                'active_teams_count': active_count,
-                'max_teams_limit': max_teams_limit,
-                'utilization_pct': util_pct,
-                'is_overloaded': active_count >= max_teams_limit,
-            })
+
+    supervisor_workload = []
+    all_supervisors = UMSIntegrationBridge.list_supervisors(
+        branch_ids=branch_ids,
+        limit=None,
+    )
+    for emp in all_supervisors:
+        if scope['supervisor_emp_id'] is not None and emp.employee_id != scope['supervisor_emp_id']:
+            continue
+        if scope['headed_sections'] is not None and emp.section_id not in scope['headed_sections']:
+            continue
+        active_count = supervisor_counts.get(emp.employee_id, 0)
+        util_pct = round((active_count / max_teams_limit) * 100, 1) if max_teams_limit else 0.0
+        supervisor_workload.append({
+            'employee_id': emp.employee_id,
+            'full_name_ar': emp.full_name_ar,
+            'section_id': emp.section_id,
+            'section_name': emp.section_name,
+            'active_teams_count': active_count,
+            'max_teams_limit': max_teams_limit,
+            'utilization_pct': util_pct,
+            'is_overloaded': active_count >= max_teams_limit,
+        })
 
     # الفرق المتأخرة أو المتعثرة (at-risk meetings / late progress updates / overdue roadmap phases with 0 approved updates)
     today = timezone.now().date()
@@ -270,6 +243,9 @@ def _build_report_data(scope):
         ).select_related('fk_yearly_roadmap')
     )
 
+    sup_map = UMSIntegrationBridge.get_employees_map(
+        [t.fk_supervisor_employee_id for t in active_teams if t.fk_supervisor_employee_id]
+    )
     delayed_or_at_risk_teams = []
     for team in active_teams:
         reasons = []
@@ -288,7 +264,7 @@ def _build_report_data(scope):
             reasons.append(f'مراحل خارطة متأخرة بدون تحديث معتمد ({len(team_overdue)})')
 
         if reasons:
-            sup_dto = UMSIntegrationBridge.get_employee_by_id(team.fk_supervisor_employee_id) if team.fk_supervisor_employee_id else None
+            sup_dto = sup_map.get(team.fk_supervisor_employee_id) if team.fk_supervisor_employee_id else None
             delayed_or_at_risk_teams.append({
                 'team_id': team.id,
                 'project_title': team.fk_project.title if team.fk_project else '',
