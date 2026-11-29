@@ -140,41 +140,37 @@ class SettingsService:
         return str(val).strip().lower() in ('true', '1', 'yes', 'on')
 
     @classmethod
-    def get_current_academic_year_id(cls, branch_id: Optional[int] = None) -> int:
-        fallback_year = timezone.now().year
+    def get_current_academic_year_id(cls, branch_id: Optional[int] = None) -> Optional[int]:
+        from system_management.models.AcademicYear import AcademicYear
+        from .ums_queries import UMSDataService
+
         val = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR, None, branch_id=branch_id)
         if val is None:
             val = cls.get_value('current_academic_year_id', None, branch_id=branch_id)
-        if val is None:
-            obj = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ, None, branch_id=branch_id)
-            if isinstance(obj, dict):
-                raw_year = obj.get('year') or obj.get('label')
-                if raw_year:
-                    try:
-                        val = int(str(raw_year).split('/')[0].strip())
-                    except (TypeError, ValueError):
-                        val = None
-        if val is None:
-            from .ums_bridge import UMSIntegrationBridge
-            ums_year_id = UMSIntegrationBridge.get_current_academic_year_from_ums()
-            if ums_year_id is not None:
-                return int(ums_year_id)
-        try:
-            return int(val) if val is not None else fallback_year
-        except (TypeError, ValueError):
-            return fallback_year
+        if val is not None:
+            try:
+                year_pk = int(val)
+                if AcademicYear.objects.filter(id=year_pk, is_deleted=False).exists():
+                    return year_pk
+            except (TypeError, ValueError):
+                pass
+        return UMSDataService.get_current_academic_year_id()
 
     @classmethod
     def get_current_academic_year_info(cls, branch_id: Optional[int] = None) -> Dict[str, Any]:
+        from .ums_queries import UMSDataService
+
         year_id = cls.get_current_academic_year_id(branch_id=branch_id)
+        ums_label = UMSDataService.get_academic_year_label(year_id) if year_id else ''
         val = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ, None, branch_id=branch_id)
         if isinstance(val, dict):
             return {
-                'year': val.get('year') or val.get('label') or f'{year_id}/{year_id + 1}',
+                'id': year_id,
+                'year': ums_label or val.get('year') or val.get('label') or '',
                 'semester': int(val.get('semester') or 1),
                 'is_active': val.get('is_active', True) is not False,
             }
-        return {'year': f'{year_id}/{year_id + 1}', 'semester': 1, 'is_active': True}
+        return {'id': year_id, 'year': ums_label, 'semester': 1, 'is_active': True}
 
     @classmethod
     def allow_chair_reopen_rejected(cls, branch_id: Optional[int] = None) -> bool:

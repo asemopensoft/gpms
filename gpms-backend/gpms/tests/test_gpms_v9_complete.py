@@ -67,7 +67,14 @@ from gpms.services import (
     ProposalService,
     SuggestionService,
     ExecutionService,
-    UMSStudentStatus,
+)
+from gpms.tests.ums_fixtures import (
+    create_ums_academic_year,
+    create_ums_batch_level,
+    create_ums_employee,
+    create_ums_foundation,
+    create_ums_section_and_spec,
+    create_ums_student,
 )
 
 
@@ -110,6 +117,10 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
             branch_no="U2",
         )
 
+        # 1b. ضمان تسجيل شاشات ومجموعات GPMS على هذه المؤسسة قبل ربط المستخدمين
+        from gpms.tests.ums_fixtures import ensure_gpms_screens_and_groups
+        ensure_gpms_screens_and_groups(org_id=self.uni1.id)
+
         # 2. أنواع المستخدمين
         user_type_model = User._meta.get_field('fk_user_type').related_model
         self.ut_student, _ = user_type_model.objects.get_or_create(
@@ -133,19 +144,57 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         # طلاب جامعة 1
         self.stu_lead = self._make_user("student_lead", self.ut_student, self.uni1, group_en="GPMS Students")
         self.stu_omar = self._make_user("student_omar", self.ut_student, self.uni1, group_en="GPMS Students")
-        self.stu_sara = self._make_user("student_sara", self.ut_student, self.uni1, group_en="GPMS Students") # تخصص نظم معلومات (قسم 102)
+        self.stu_sara = self._make_user("student_sara", self.ut_student, self.uni1, group_en="GPMS Students")  # تخصص نظم معلومات (قسم ثانٍ)
         self.stu_tariq = self._make_user("student_tariq", self.ut_student, self.uni1, group_en="GPMS Students")
         self.stu_yasser = self._make_user("student_yasser", self.ut_student, self.uni1, group_en="GPMS Students")
 
         # طالب من جامعة أخرى (جامعة 2)
         self.stu_other_uni = self._make_user("student_other_uni", self.ut_student, self.uni2, group_en="GPMS Students")
 
+        # 3b. بناء كيانات UMS الحقيقية (AcademicYear, Sections, Specializations, Employees, Students, StudentBatches)
+        self.ay = create_ums_academic_year("2026-2027", is_cournt=True)
+        self.foundation1 = create_ums_foundation(self.uni1)
+        self.sec_cs, self.spec_cs = create_ums_section_and_spec(
+            self.uni1, self.foundation1, section_name="قسم علوم الحاسوب", spec_name="علوم الحاسوب", code="CS"
+        )
+        self.sec_is, self.spec_is = create_ums_section_and_spec(
+            self.uni1, self.foundation1, section_name="قسم نظم المعلومات", spec_name="نظم المعلومات", code="IS"
+        )
+        self.sec_net, self.spec_net = create_ums_section_and_spec(
+            self.uni1, self.foundation1, section_name="قسم الشبكات", spec_name="الشبكات", code="NET"
+        )
+        b_cs, l_cs, s_cs = create_ums_batch_level(self.spec_cs, self.ay, level_no=4)
+        b_is, l_is, s_is = create_ums_batch_level(self.spec_is, self.ay, level_no=4)
+
+        self.foundation2 = create_ums_foundation(self.uni2)
+        self.sec_u2, self.spec_u2 = create_ums_section_and_spec(
+            self.uni2, self.foundation2, section_name="قسم الحاسوب 2", spec_name="علوم الحاسوب 2", code="U2"
+        )
+        b_u2, l_u2, s_u2 = create_ums_batch_level(self.spec_u2, self.ay, level_no=4)
+
+        self.emp_chair, _ = create_ums_employee(
+            self.chair, self.uni1, dept_name="قسم علوم الحاسوب", is_faculty=True, is_manager=True
+        )
+        self.emp_sup1, _ = create_ums_employee(
+            self.supervisor1, self.uni1, dept_name="قسم علوم الحاسوب", is_faculty=True
+        )
+        self.emp_sup2, _ = create_ums_employee(
+            self.supervisor2, self.uni1, dept_name="قسم علوم الحاسوب", is_faculty=True
+        )
+
+        self.stu_lead_rec, _ = create_ums_student(self.stu_lead, self.uni1, self.foundation1, self.spec_cs, b_cs, l_cs, s_cs, self.ay)
+        self.stu_omar_rec, _ = create_ums_student(self.stu_omar, self.uni1, self.foundation1, self.spec_cs, b_cs, l_cs, s_cs, self.ay)
+        self.stu_sara_rec, _ = create_ums_student(self.stu_sara, self.uni1, self.foundation1, self.spec_is, b_is, l_is, s_is, self.ay)
+        self.stu_tariq_rec, _ = create_ums_student(self.stu_tariq, self.uni1, self.foundation1, self.spec_cs, b_cs, l_cs, s_cs, self.ay)
+        self.stu_yasser_rec, _ = create_ums_student(self.stu_yasser, self.uni1, self.foundation1, self.spec_cs, b_cs, l_cs, s_cs, self.ay)
+        self.stu_other_uni_rec, _ = create_ums_student(self.stu_other_uni, self.uni2, self.foundation2, self.spec_u2, b_u2, l_u2, s_u2, self.ay)
+
         # 4. التصنيفات الأساسية
         self.output_type = OutputType.objects.create(
             name_ar="مشروع برمجي", name_en="Software", code_prefix="SW", order=1
         )
         self.track = ProjectTrack.objects.create(
-            name_ar="مسار الذكاء الاصطناعي", name_en="AI Track", fk_ums_specialization_id=101
+            name_ar="مسار الذكاء الاصطناعي", name_en="AI Track", fk_ums_specialization=self.spec_cs
         )
         self.difficulty = DifficultyLevel.objects.create(
             name_ar="متقدم", name_en="Advanced", order=1
@@ -317,29 +366,29 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         self.assertEqual(team.status, TeamStatusChoices.PENDING_SECTION)
         self.assertIsNone(team.fk_section_id)
 
-        # 6. محاولة تحديد قسم غير ممثل في أعضاء الفريق (مثلاً قسم 103) تفشل (BR16)
+        # 6. محاولة تحديد قسم غير ممثل في أعضاء الفريق (مثلاً قسم الشبكات) تفشل (BR16)
         with self.assertRaises(Exception):
             TeamService.assign_responsible_section(
-                team=team, actor_user=self.uni_admin, section_id=103
+                team=team, actor_user=self.uni_admin, section_id=self.sec_net.id
             )
 
-        # 7. تحديد القسم 101 (ممثل في الفريق) من مسؤول الجامعة يحول الفريق إلى PENDING_APPROVAL (WF10)
+        # 7. تحديد قسم علوم الحاسوب (ممثل في الفريق) من مسؤول الجامعة يحول الفريق إلى PENDING_APPROVAL (WF10)
         team = TeamService.assign_responsible_section(
-            team=team, actor_user=self.uni_admin, section_id=101, reason="توجيه لقسم علوم الحاسوب"
+            team=team, actor_user=self.uni_admin, section_id=self.sec_cs.id, reason="توجيه لقسم علوم الحاسوب"
         )
         self.assertEqual(team.status, TeamStatusChoices.PENDING_APPROVAL)
-        self.assertEqual(team.fk_section_id, 101)
+        self.assertEqual(team.fk_section_id, self.sec_cs.id)
 
         # 8. اعتماد الفريق وتعيين المشرف ذرياً من رئيس القسم (WF11 / BR17)
         team = TeamService.approve_team(
             team=team,
             actor_user_id=self.chair.id,
-            supervisor_employee_id=self.supervisor1.id,
+            supervisor_employee_id=self.emp_sup1.id,
             reason="اعتماد الفريق",
             actor_user=self.chair,
         )
         self.assertEqual(team.status, TeamStatusChoices.APPROVED)
-        self.assertEqual(team.fk_supervisor_employee_id, self.supervisor1.id)
+        self.assertEqual(team.fk_supervisor_employee_id, self.emp_sup1.id)
 
     # ─────────────────────────────────────────────────────────────────────────
     # 3. اختبارات طلبات الانضمام FIFO والانسحاب قبل وبعد الاعتماد (BR18–BR24, WF17–WF19)
@@ -378,14 +427,14 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         team = TeamService.withdraw_before_approval(team=team, actor_user=self.stu_lead)
         rep = team.members.filter(status=MemberStatusChoices.ACTIVE, is_representative=True).first()
         self.assertIsNotNone(rep)
-        self.assertEqual(rep.fk_student_id, self.stu_omar.id)
+        self.assertEqual(rep.fk_student_id, self.stu_omar_rec.id)
 
         # رفع الفريق للاعتماد بواسطة الممثل الجديد (عمر) ثم اعتماده
         team = TeamService.submit_team_for_approval(team=team, actor_user=self.stu_omar)
         team = TeamService.approve_team(
             team=team,
             actor_user_id=self.chair.id,
-            supervisor_employee_id=self.supervisor1.id,
+            supervisor_employee_id=self.emp_sup1.id,
             reason="معتمد",
             actor_user=self.chair,
         )
@@ -436,7 +485,7 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         )
         self.assertEqual(team.active_members_count, 2)
         new_rep = team.members.filter(status=MemberStatusChoices.ACTIVE, is_representative=True).first()
-        self.assertEqual(new_rep.fk_student_id, self.stu_tariq.id)
+        self.assertEqual(new_rep.fk_student_id, self.stu_tariq_rec.id)
 
     # ─────────────────────────────────────────────────────────────────────────
     # 4. اختبارات البروبوزل والـ PDF والمراجعات (BR25–BR29, WF12–WF16, D-16)
@@ -506,7 +555,7 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         team = TeamService.approve_team(
             team=team,
             actor_user_id=self.chair.id,
-            supervisor_employee_id=self.supervisor1.id,
+            supervisor_employee_id=self.emp_sup1.id,
             reason="اعتماد الفريق",
             actor_user=self.chair,
         )
@@ -518,7 +567,7 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
             ProposalService.supervisor_review(
                 proposal=proposal,
                 version=v1,
-                reviewer_employee_id=self.supervisor2.id,
+                reviewer_employee_id=self.emp_sup2.id,
                 decision=DecisionChoices.APPROVED,
                 actor_user=self.supervisor2,
             )
@@ -527,7 +576,7 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         ProposalService.supervisor_review(
             proposal=proposal,
             version=v1,
-            reviewer_employee_id=self.supervisor1.id,
+            reviewer_employee_id=self.emp_sup1.id,
             decision=DecisionChoices.CHANGES_REQUESTED,
             score=70,
             review_notes="يرجى تفصيل المنهجية",
@@ -550,7 +599,7 @@ class GPMSCompleteArchitectureTestSuite(TestCase):
         ProposalService.supervisor_review(
             proposal=proposal,
             version=v2,
-            reviewer_employee_id=self.supervisor1.id,
+            reviewer_employee_id=self.emp_sup1.id,
             decision=DecisionChoices.APPROVED,
             score=95,
             review_notes="ممتاز",

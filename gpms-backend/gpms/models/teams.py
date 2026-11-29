@@ -1,6 +1,6 @@
 """
 gpms/models/teams.py
-موديلات الفرق وطلبات العضوية
+موديلات الفرق وطلبات العضوية — مرتبطة مباشرة بجداول نظام الجامعات (UMS) عبر ForeignKey
 """
 from django.db.models import Q, UniqueConstraint
 from django.utils import timezone
@@ -23,19 +23,25 @@ class ProjectTeam(SoftDeleteModel, ExIdModel):
         related_name='teams', verbose_name=_("المشروع")
     )
 
-    # روابط لجداول UMS (تُفحص وتُدار عبر UMSIntegrationBridge)
+    # روابط مباشرة بجداول نظام الجامعات (UMS) و OpenSoftCore
     fk_branch = models.ForeignKey(
         'common.Organization',
         on_delete=models.PROTECT,
         related_name='gpms_teams',
         verbose_name=_("الجامعة/الفرع")
     )
-    fk_section_id = models.IntegerField(
+    fk_section = models.ForeignKey(
+        'system_management.Section',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف القسم المسؤول")
+        related_name='gpms_teams',
+        verbose_name=_("القسم المسؤول")
     )
-    fk_academic_year_id = models.IntegerField(
-        verbose_name=_("معرف السنة الأكاديمية")
+    fk_academic_year = models.ForeignKey(
+        'system_management.AcademicYear',
+        on_delete=models.PROTECT,
+        related_name='gpms_teams',
+        verbose_name=_("السنة الأكاديمية")
     )
 
     # قيود الفريق المحفوظة وقت الإنشاء
@@ -54,9 +60,12 @@ class ProjectTeam(SoftDeleteModel, ExIdModel):
         default=TeamStatusChoices.FORMING,
         verbose_name=_("حالة الفريق")
     )
-    fk_supervisor_employee_id = models.IntegerField(
+    fk_supervisor_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف المشرف")
+        related_name='gpms_supervised_teams',
+        verbose_name=_("المشرف الأكاديمي")
     )
     requires_policy_review = models.BooleanField(
         default=False,
@@ -95,9 +104,9 @@ class ProjectTeam(SoftDeleteModel, ExIdModel):
         indexes = [
             models.Index(fields=['fk_branch', 'status']),
             models.Index(fields=['fk_project']),
-            models.Index(fields=['fk_academic_year_id']),
-            models.Index(fields=['fk_section_id', 'status']),
-            models.Index(fields=['fk_supervisor_employee_id']),
+            models.Index(fields=['fk_academic_year']),
+            models.Index(fields=['fk_section', 'status']),
+            models.Index(fields=['fk_supervisor_employee']),
         ]
 
 
@@ -107,11 +116,17 @@ class TeamMember(SoftDeleteModel, ExIdModel):
         ProjectTeam, on_delete=models.CASCADE,
         related_name='members', verbose_name=_("الفريق")
     )
-    fk_student_id = models.IntegerField(
-        verbose_name=_("معرف الطالب")
+    fk_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_team_memberships',
+        verbose_name=_("الطالب")
     )
-    fk_student_batch_id = models.IntegerField(
-        verbose_name=_("معرف السجل الأكاديمي للطالب")
+    fk_student_batch = models.ForeignKey(
+        'student_affairs.StudentBatch',
+        on_delete=models.PROTECT,
+        related_name='gpms_team_memberships',
+        verbose_name=_("السجل الأكاديمي للطالب")
     )
 
     status = models.PositiveSmallIntegerField(
@@ -132,12 +147,12 @@ class TeamMember(SoftDeleteModel, ExIdModel):
         verbose_name = _("عضو الفريق")
         verbose_name_plural = _("أعضاء الفريق")
         indexes = [
-            models.Index(fields=['fk_student_id', 'status']),
+            models.Index(fields=['fk_student', 'status']),
         ]
         constraints = [
-            # BR12: للطالب عضوية نشطة واحدة فقط في النظام كله (وهذا يمنع أيضاً تكراره في نفس الفريق)
+            # BR12: للطالب عضوية نشطة واحدة فقط في النظام كله
             UniqueConstraint(
-                fields=['fk_student_id'],
+                fields=['fk_student'],
                 condition=Q(status=MemberStatusChoices.ACTIVE, is_deleted=False),
                 name='unique_active_student_membership_global',
             ),
@@ -167,9 +182,12 @@ class TeamDecisionLog(SoftDeleteModel, ExIdModel):
         related_name='team_decisions',
         verbose_name=_("المستخدم المنفذ")
     )
-    fk_supervisor_employee_id = models.IntegerField(
+    fk_supervisor_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف المشرف المعين")
+        related_name='gpms_team_decision_logs',
+        verbose_name=_("المشرف المعين")
     )
     is_override = models.BooleanField(default=False, verbose_name=_("هل القرار استثناء؟"))
 
@@ -185,11 +203,17 @@ class TeamJoinRequest(SoftDeleteModel, ExIdModel):
         ProjectTeam, on_delete=models.CASCADE,
         related_name='join_requests', verbose_name=_("الفريق المطلوب")
     )
-    fk_student_id = models.IntegerField(
-        verbose_name=_("معرف الطالب مقدم الطلب")
+    fk_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_join_requests',
+        verbose_name=_("الطالب مقدم الطلب")
     )
-    fk_student_batch_id = models.IntegerField(
-        verbose_name=_("معرف السجل الأكاديمي")
+    fk_student_batch = models.ForeignKey(
+        'student_affairs.StudentBatch',
+        on_delete=models.PROTECT,
+        related_name='gpms_join_requests',
+        verbose_name=_("السجل الأكاديمي")
     )
     reason = models.TextField(
         blank=True, default='',
@@ -221,7 +245,7 @@ class TeamJoinRequest(SoftDeleteModel, ExIdModel):
         ordering = ['submitted_at', 'id']
         constraints = [
             UniqueConstraint(
-                fields=['fk_team', 'fk_student_id'],
+                fields=['fk_team', 'fk_student'],
                 condition=Q(status=JoinRequestStatusChoices.PENDING, is_deleted=False),
                 name='unique_pending_join_request_per_student_team',
             ),
@@ -275,7 +299,12 @@ class TeamInvitation(SoftDeleteModel, ExIdModel):
         related_name='invitations',
         verbose_name=_("الفريق"),
     )
-    fk_invited_student_id = models.IntegerField(verbose_name=_("معرف الطالب المدعو"))
+    fk_invited_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_team_invitations',
+        verbose_name=_("الطالب المدعو"),
+    )
     fk_invited_by = models.ForeignKey(
         'usermanager.User',
         on_delete=models.SET_NULL,
@@ -299,14 +328,13 @@ class TeamInvitation(SoftDeleteModel, ExIdModel):
         verbose_name_plural = _("دعوات الانضمام للفرق")
         ordering = ['-created_at', '-id']
         indexes = [
-            models.Index(fields=['fk_invited_student_id', 'status']),
+            models.Index(fields=['fk_invited_student', 'status']),
             models.Index(fields=['fk_team', 'status']),
         ]
         constraints = [
             UniqueConstraint(
-                fields=['fk_team', 'fk_invited_student_id'],
+                fields=['fk_team', 'fk_invited_student'],
                 condition=Q(status=InvitationStatusChoices.PENDING, is_deleted=False),
                 name='unique_pending_invitation_per_team_student',
             ),
         ]
-

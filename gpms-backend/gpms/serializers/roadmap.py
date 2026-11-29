@@ -9,7 +9,7 @@ from gpms.models import (
     TeamProgressUpdate,
     SharedService,
 )
-from gpms.services import UMSIntegrationBridge
+from gpms.services import UMSDataService
 
 
 class MasterRoadmapPhaseSerializer(GPMSBaseSerializer):
@@ -54,7 +54,9 @@ class YearlyRoadmapSerializer(GPMSBaseSerializer):
         fields = '__all__'
 
     def get_academic_year_name(self, obj):
-        return UMSIntegrationBridge.get_academic_year_label(obj.fk_academic_year_id)
+        if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
+            return str(obj.fk_academic_year.year_m)
+        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
 
 
 class TeamProgressUpdateSerializer(GPMSBaseSerializer):
@@ -73,11 +75,11 @@ class TeamProgressUpdateSerializer(GPMSBaseSerializer):
         read_only_fields = [
             'status',
             'supervisor_feedback',
-            'fk_reviewed_by_employee_id',
+            'fk_reviewed_by_employee',
             'reviewed_at',
         ]
         extra_kwargs = {
-            'fk_submitted_by_student_id': {'required': False},
+            'fk_submitted_by_student': {'required': False},
         }
 
     def get_is_late(self, obj):
@@ -90,13 +92,13 @@ class TeamProgressUpdateSerializer(GPMSBaseSerializer):
         return submitted_date > end_date
 
     def get_submitted_by_name(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(getattr(obj, 'fk_submitted_by_student_id', None))
-        return dto.full_name_ar if dto else f"ممثل الفريق (#{obj.fk_submitted_by_student_id})"
+        if obj.fk_submitted_by_student_id and getattr(obj, 'fk_submitted_by_student', None):
+            return obj.fk_submitted_by_student.full_name_ar
+        return f"ممثل الفريق (#{obj.fk_submitted_by_student_id})"
 
     def get_reviewed_by_name(self, obj):
-        if obj.fk_reviewed_by_employee_id:
-            emp = UMSIntegrationBridge.get_employee_by_id(obj.fk_reviewed_by_employee_id)
-            return emp.full_name_ar if emp else f"د. المشرف (#{obj.fk_reviewed_by_employee_id})"
+        if obj.fk_reviewed_by_employee_id and getattr(obj, 'fk_reviewed_by_employee', None):
+            return obj.fk_reviewed_by_employee.name_ar
         return ''
 
 

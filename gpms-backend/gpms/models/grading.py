@@ -152,7 +152,12 @@ class StudentIndividualGrade(SoftDeleteModel, ExIdModel):
         related_name='individual_grades',
         verbose_name=_("عضو الفريق"),
     )
-    fk_student_id = models.IntegerField(verbose_name=_("معرف الطالب"))
+    fk_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_individual_grades',
+        verbose_name=_("الطالب"),
+    )
     supervisor_score = models.DecimalField(
         max_digits=5, decimal_places=2, null=True, blank=True,
         validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('100.00'))],
@@ -190,7 +195,7 @@ class StudentIndividualGrade(SoftDeleteModel, ExIdModel):
         verbose_name_plural = _("درجات الطلاب الفردية")
         ordering = ['fk_team_grade', 'id']
         indexes = [
-            models.Index(fields=['fk_student_id']),
+            models.Index(fields=['fk_student']),
             models.Index(fields=['fk_team_grade']),
         ]
         constraints = [

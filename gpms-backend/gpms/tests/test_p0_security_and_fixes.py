@@ -66,7 +66,16 @@ from gpms.services import (
     SettingsService,
     SuggestionService,
     TeamService,
-    UMSIntegrationBridge,
+    UMSDataService,
+)
+from gpms.tests.ums_fixtures import (
+    create_ums_academic_year,
+    create_ums_batch_level,
+    create_ums_employee,
+    create_ums_foundation,
+    create_ums_section_and_spec,
+    create_ums_student,
+    ensure_gpms_screens_and_groups,
 )
 
 
@@ -125,6 +134,8 @@ class _P0BaseTestCase(TestCase):
             branch_no='P0-U2',
         )
 
+        ensure_gpms_screens_and_groups(org_id=cls.college.id)
+
         user_type_model = User._meta.get_field('fk_user_type').related_model
         cls.ut_student, _ = user_type_model.objects.get_or_create(
             id=2, defaults={'name_ar': 'طالب', 'name_en': 'student', 'is_active': True}
@@ -150,8 +161,37 @@ class _P0BaseTestCase(TestCase):
         cls.stu5 = cls._create_user('p0_student_5', cls.ut_student, cls.college, 'GPMS Students')
         cls.stu_uni2 = cls._create_user('p0_student_uni2', cls.ut_student, cls.uni2, 'GPMS Students')
 
+        cls.ay = create_ums_academic_year('2026-2027', is_cournt=True)
+        cls.foundation = create_ums_foundation(cls.college)
+        cls.sec_cs, cls.spec_cs = create_ums_section_and_spec(
+            cls.college, cls.foundation, section_name='قسم علوم الحاسوب P0', spec_name='علوم الحاسوب P0', code='P0CS'
+        )
+        cls.sec_other, cls.spec_other = create_ums_section_and_spec(
+            cls.college, cls.foundation, section_name='قسم آخر P0', spec_name='تخصص آخر P0', code='P0OT'
+        )
+        cls.batch, cls.lvl, cls.sem = create_ums_batch_level(cls.spec_cs, cls.ay)
+
+        cls.foundation_u2 = create_ums_foundation(cls.uni2)
+        cls.sec_u2, cls.spec_u2 = create_ums_section_and_spec(
+            cls.uni2, cls.foundation_u2, section_name='قسم جامعة 2 P0', spec_name='تخصص جامعة 2 P0', code='P0U2'
+        )
+        cls.batch_u2, cls.lvl_u2, cls.sem_u2 = create_ums_batch_level(cls.spec_u2, cls.ay)
+
+        cls.emp_chair, cls.dept_cs = create_ums_employee(
+            cls.chair, cls.college, name_ar='رئيس قسم P0', dept_name=cls.sec_cs.name_ar, is_faculty=True, is_manager=True
+        )
+        cls.emp_sup1, _ = create_ums_employee(cls.sup1, cls.college, name_ar='مشرف أول P0', dept_name=cls.sec_cs.name_ar, is_faculty=True)
+        cls.emp_sup2, _ = create_ums_employee(cls.sup2, cls.college, name_ar='مشرف ثان P0', dept_name=cls.sec_cs.name_ar, is_faculty=True)
+
+        cls.stu1_rec, cls.sb1 = create_ums_student(cls.stu1, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 1 P0')
+        cls.stu2_rec, cls.sb2 = create_ums_student(cls.stu2, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 2 P0')
+        cls.stu3_rec, cls.sb3 = create_ums_student(cls.stu3, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 3 P0')
+        cls.stu4_rec, cls.sb4 = create_ums_student(cls.stu4, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 4 P0')
+        cls.stu5_rec, cls.sb5 = create_ums_student(cls.stu5, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 5 P0')
+        cls.stu_uni2_rec, cls.sb_uni2 = create_ums_student(cls.stu_uni2, cls.uni2, cls.foundation_u2, cls.spec_u2, cls.batch_u2, cls.lvl_u2, cls.sem_u2, cls.ay, full_name_ar='طالب جامعة 2 P0')
+
         cls.output_type = OutputType.objects.create(name_ar='تطبيق ذكي', name_en='Smart App', code_prefix='SM')
-        cls.track = ProjectTrack.objects.create(name_ar='مسار AI', name_en='AI Track', fk_ums_specialization_id=101)
+        cls.track = ProjectTrack.objects.create(name_ar='مسار AI', name_en='AI Track', fk_ums_specialization=cls.spec_cs)
 
     @classmethod
     def _create_user(cls, username, utype, org, group_en=None, is_super=False, is_manager=False):
@@ -200,29 +240,32 @@ class TestRBACAndPrivilegeEscalation(_P0BaseTestCase):
 
     def test_esc01_username_substring_chair_does_not_escalate(self):
         fake_chair = self._create_user('chair_fake_attacker', self.ut_employee, self.college, group_en=None)
+        create_ums_employee(fake_chair, self.college, dept_name=self.sec_cs.name_ar, is_faculty=False, is_manager=False)
         roles = GPMSAccessControl.get_user_roles(fake_chair)
         self.assertEqual(roles, {GPMSRoleChoices.R08_VISITOR})
         self.assertNotIn(GPMSRoleChoices.R05_DEPT_HEAD, roles)
         self.assertNotIn(GPMSRoleChoices.R03_DATA_ENTRY, roles)
 
-        emp_dto = UMSIntegrationBridge.get_employee_by_user(fake_chair)
+        emp_dto = UMSDataService.get_employee_by_user(fake_chair)
         self.assertFalse(emp_dto.is_department_head)
         self.assertEqual(emp_dto.headed_section_ids, [])
 
         # بينما عضو مجموعة GPMS Department Heads يحصل على الصلاحية بغض النظر عن اسم المستخدم
         numeric_chair = self._create_user('emp_90210', self.ut_employee, self.college, group_en='GPMS Department Heads')
+        create_ums_employee(numeric_chair, self.college, dept_name=self.sec_cs.name_ar, is_faculty=True, is_manager=False)
         self.assertIn(GPMSRoleChoices.R05_DEPT_HEAD, GPMSAccessControl.get_user_roles(numeric_chair))
-        chair_dto = UMSIntegrationBridge.get_employee_by_user(numeric_chair)
+        chair_dto = UMSDataService.get_employee_by_user(numeric_chair)
         self.assertTrue(chair_dto.is_department_head)
         self.assertTrue(len(chair_dto.headed_section_ids) > 0)
 
     def test_esc02_unassigned_employee_denied_by_default_and_supervisor_ineligible(self):
         plain_emp = self._create_user('plain_clerk', self.ut_employee, self.college, group_en=None)
+        create_ums_employee(plain_emp, self.college, dept_name=self.sec_cs.name_ar, is_faculty=False, is_manager=False)
         self.assertEqual(GPMSAccessControl.get_user_roles(plain_emp), {GPMSRoleChoices.R08_VISITOR})
-        emp_dto = UMSIntegrationBridge.get_employee_by_user(plain_emp)
+        emp_dto = UMSDataService.get_employee_by_user(plain_emp)
         self.assertFalse(emp_dto.is_supervisor_eligible)
 
-        sup_dto = UMSIntegrationBridge.get_employee_by_user(self.sup1)
+        sup_dto = UMSDataService.get_employee_by_user(self.sup1)
         self.assertTrue(sup_dto.is_supervisor_eligible)
 
     def test_superuser_and_manager_always_include_r01_even_with_other_groups(self):
@@ -246,15 +289,15 @@ class TestRBACAndPrivilegeEscalation(_P0BaseTestCase):
     def test_require_department_head_for_section_fails_closed(self):
         # مستخدم بدون قسم أو بدون مجموعة رئيس قسم يُرفض
         with self.assertRaises((PermissionDenied, PermissionDeniedException)):
-            GPMSAccessControl.require_department_head_for_section(self.data_entry, 101, branch_id=self.college.id)
+            GPMSAccessControl.require_department_head_for_section(self.data_entry, self.sec_cs.id, branch_id=self.college.id)
         # رئيس قسم مع section_id=None دون فريق PENDING_SECTION يُرفض (fail-closed)
         with self.assertRaises((PermissionDenied, PermissionDeniedException)):
             GPMSAccessControl.require_department_head_for_section(self.chair, None, branch_id=self.college.id)
-        # رئيس قسم مع قسم خارج نطاقه (999) يُرفض
+        # رئيس قسم مع قسم خارج نطاقه يُرفض
         with self.assertRaises((PermissionDenied, PermissionDeniedException)):
-            GPMSAccessControl.require_department_head_for_section(self.chair, 999, branch_id=self.college.id)
+            GPMSAccessControl.require_department_head_for_section(self.chair, self.sec_other.id, branch_id=self.college.id)
         # رئيس قسم مع قسم وفرع صحيحين يمر
-        GPMSAccessControl.require_department_head_for_section(self.chair, 101, branch_id=self.college.id)
+        GPMSAccessControl.require_department_head_for_section(self.chair, self.sec_cs.id, branch_id=self.college.id)
         # المدير المركزي يمر دائماً
         GPMSAccessControl.require_department_head_for_section(self.coordinator, None, branch_id=self.uni2.id)
 
@@ -268,19 +311,19 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
         team = ProjectTeam.objects.create(
             fk_project=proj,
             fk_branch=self.college,
-            fk_academic_year_id=2026,
-            fk_section_id=101,
+            fk_academic_year=self.ay,
+            fk_section=self.sec_cs,
             min_size_at_creation=2,
             capacity_snapshot=4,
             status=TeamStatusChoices.IN_PROGRESS,
-            fk_supervisor_employee_id=self.sup1.id,
+            fk_supervisor_employee=self.emp_sup1,
         )
         TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu2.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu2_rec, fk_student_batch=self.sb2,
             status=MemberStatusChoices.ACTIVE, is_representative=False,
         )
 
@@ -299,7 +342,7 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
         orgless_uni_admin = self._create_user('orgless_admin', self.ut_employee, None, 'GPMS University Admins')
         proj = self._make_published_project('P0-ORG-1')
         ProjectTeam.objects.create(
-            fk_project=proj, fk_branch=self.college, fk_academic_year_id=2026,
+            fk_project=proj, fk_branch=self.college, fk_academic_year=self.ay,
             min_size_at_creation=2, capacity_snapshot=4, status=TeamStatusChoices.FORMING,
         )
         factory = APIRequestFactory()
@@ -315,19 +358,19 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
     def test_esc04_team_member_direct_mutations_blocked_for_non_central(self):
         proj = self._make_published_project('P0-TM-1')
         team = ProjectTeam.objects.create(
-            fk_project=proj, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.APPROVED, fk_supervisor_employee_id=self.sup1.id,
+            fk_project=proj, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.APPROVED, fk_supervisor_employee=self.emp_sup1,
         )
         tm = TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         for actor in (self.stu1, self.sup1, self.data_entry, self.chair, self.uni_admin):
             self.client.force_authenticate(user=actor)
             r_post = self.client.post(
                 '/gpms/team-member/',
-                {'fk_team': team.id, 'fk_student_id': self.stu3.id, 'fk_student_batch_id': 2026},
+                {'fk_team': team.id, 'fk_student_id': self.stu3_rec.id, 'fk_student_batch_id': self.sb3.id},
                 format='json',
             )
             self.assertEqual(r_post.status_code, 403, f'POST should be 403 for {actor.username}')
@@ -358,12 +401,12 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
         # قفل حقول النظام عند PATCH من غير المركزي
         pub_proj = self._make_published_project('P0-LOCK-1')
         team = ProjectTeam.objects.create(
-            fk_project=pub_proj, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
+            fk_project=pub_proj, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
             status=TeamStatusChoices.FORMING,
         )
         TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         self.client.force_authenticate(user=self.uni_admin)
@@ -371,7 +414,7 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
             f'/gpms/team/{team.id}/',
             {
                 'fk_branch': self.uni2.id,
-                'fk_section_id': 999,
+                'fk_section_id': self.sec_other.id,
                 'capacity_snapshot': 99,
                 'min_size_at_creation': 1,
                 'requires_policy_review': True,
@@ -380,7 +423,7 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
         )
         team.refresh_from_db()
         self.assertEqual(team.fk_branch_id, self.college.id)
-        self.assertEqual(team.fk_section_id, 101)
+        self.assertEqual(team.fk_section_id, self.sec_cs.id)
         self.assertEqual(team.capacity_snapshot, 4)
         self.assertEqual(team.min_size_at_creation, 2)
         self.assertFalse(team.requires_policy_review)
@@ -442,7 +485,7 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
     def test_br03_suggested_project_delete_blocked_with_active_team(self):
         proj = self._make_published_project('P0-DEL-1')
         ProjectTeam.objects.create(
-            fk_project=proj, fk_branch=self.college, fk_academic_year_id=2026,
+            fk_project=proj, fk_branch=self.college, fk_academic_year=self.ay,
             min_size_at_creation=2, capacity_snapshot=4, status=TeamStatusChoices.FORMING,
         )
         self.client.force_authenticate(user=self.coordinator)
@@ -462,7 +505,7 @@ class TestScopedMVSAndMutationBlocking(_P0BaseTestCase):
             {
                 'title': 'مشروع مزور',
                 'fk_branch': self.college.id,
-                'fk_academic_year_id': 2026,
+                'fk_academic_year_id': self.ay.id,
                 'final_score': '99.50',
                 'status': ExecutedProjectStatusChoices.COMPLETED,
             },
@@ -506,31 +549,31 @@ class TestIDORAndPIIIsolation(_P0BaseTestCase):
         self.proj_b = self._make_published_project('P0-IDOR-B', 'مشروع ب')
 
         self.team_a = ProjectTeam.objects.create(
-            fk_project=self.proj_a, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.IN_PROGRESS, fk_supervisor_employee_id=self.sup1.id,
+            fk_project=self.proj_a, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.IN_PROGRESS, fk_supervisor_employee=self.emp_sup1,
         )
         self.tm_a1 = TeamMember.objects.create(
-            fk_team=self.team_a, fk_student_id=self.stu1.id, fk_student_batch_id=2026,
+            fk_team=self.team_a, fk_student=self.stu1_rec, fk_student_batch=self.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         self.tm_a2 = TeamMember.objects.create(
-            fk_team=self.team_a, fk_student_id=self.stu2.id, fk_student_batch_id=2026,
+            fk_team=self.team_a, fk_student=self.stu2_rec, fk_student_batch=self.sb2,
             status=MemberStatusChoices.ACTIVE, is_representative=False,
         )
 
         self.team_b = ProjectTeam.objects.create(
-            fk_project=self.proj_b, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.IN_PROGRESS, fk_supervisor_employee_id=self.sup2.id,
+            fk_project=self.proj_b, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.IN_PROGRESS, fk_supervisor_employee=self.emp_sup2,
         )
         self.tm_b1 = TeamMember.objects.create(
-            fk_team=self.team_b, fk_student_id=self.stu3.id, fk_student_batch_id=2026,
+            fk_team=self.team_b, fk_student=self.stu3_rec, fk_student_batch=self.sb3,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
 
         self.jreq_a = TeamJoinRequest.objects.create(
-            fk_team=self.team_a, fk_student_id=self.stu4.id, fk_student_batch_id=2026,
+            fk_team=self.team_a, fk_student=self.stu4_rec, fk_student_batch=self.sb4,
             status=JoinRequestStatusChoices.PENDING, reason='أ',
         )
         self.wreq_a = TeamWithdrawalRequest.objects.create(
@@ -539,7 +582,7 @@ class TestIDORAndPIIIsolation(_P0BaseTestCase):
         )
         self.dlog_a = TeamDecisionLog.objects.create(
             fk_team=self.team_a, decision=DecisionChoices.APPROVED,
-            reason='معتمد', fk_actor=self.chair, fk_supervisor_employee_id=self.sup1.id,
+            reason='معتمد', fk_actor=self.chair, fk_supervisor_employee=self.emp_sup1,
         )
 
         self.prop_a = StudentProposal.objects.create(
@@ -547,11 +590,11 @@ class TestIDORAndPIIIsolation(_P0BaseTestCase):
             current_version=1,
         )
         self.pv_a = ProposalVersion.objects.create(
-            fk_proposal=self.prop_a, version_number=1, fk_submitted_by_id=self.stu1.id,
+            fk_proposal=self.prop_a, version_number=1, fk_submitted_by=self.stu1_rec,
             file=_make_pdf('team_a_v1.pdf'),
         )
         self.prev_a = ProposalReview.objects.create(
-            fk_version=self.pv_a, fk_reviewer_employee_id=self.sup1.id,
+            fk_version=self.pv_a, fk_reviewer_employee=self.emp_sup1,
             decision=DecisionChoices.APPROVED, score=Decimal('90.00'), review_notes='جيد',
         )
 
@@ -597,15 +640,15 @@ class TestIDORAndPIIIsolation(_P0BaseTestCase):
         data = resp.json().get('data', resp.json())
         # الطالب يرى ملفه الشخصي فقط في قائمة students
         student_ids = [s['student_id'] for s in data.get('students', [])]
-        self.assertEqual(student_ids, [self.stu1.id])
+        self.assertEqual(student_ids, [self.stu1_rec.id])
         self.assertIn('roles', data.get('current_user', {}))
         self.assertIn(GPMSRoleChoices.R07_STUDENT, data['current_user'].get('role_codes', []))
 
         # المشرفون يحملون active_teams_count و max_teams_limit
         sup_map = {s['employee_id']: s for s in data.get('supervisors', [])}
-        self.assertIn(self.sup1.id, sup_map)
-        self.assertEqual(sup_map[self.sup1.id]['active_teams_count'], 1)
-        self.assertIn('max_teams_limit', sup_map[self.sup1.id])
+        self.assertIn(self.emp_sup1.id, sup_map)
+        self.assertEqual(sup_map[self.emp_sup1.id]['active_teams_count'], 1)
+        self.assertIn('max_teams_limit', sup_map[self.emp_sup1.id])
 
     def test_dashboard_returns_user_context_roles_and_action_queue(self):
         for actor in (self.coordinator, self.chair, self.sup1, self.uni_admin):
@@ -624,21 +667,21 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
     def test_cancel_join_and_withdrawal_requests(self):
         proj = self._make_published_project('P0-CAN-1')
         team = ProjectTeam.objects.create(
-            fk_project=proj, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.APPROVED, fk_supervisor_employee_id=self.sup1.id,
+            fk_project=proj, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.APPROVED, fk_supervisor_employee=self.emp_sup1,
             approved_at=timezone.now(),
         )
         TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu2.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu2_rec, fk_student_batch=self.sb2,
             status=MemberStatusChoices.ACTIVE, is_representative=False,
         )
         tm3 = TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu3.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu3_rec, fk_student_batch=self.sb3,
             status=MemberStatusChoices.ACTIVE, is_representative=False,
         )
 
@@ -663,20 +706,20 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         proj1 = self._make_published_project('P0-CMP-1')
         proj2 = self._make_published_project('P0-CMP-2')
         team = ProjectTeam.objects.create(
-            fk_project=proj1, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.IN_PROGRESS, fk_supervisor_employee_id=self.sup1.id,
+            fk_project=proj1, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.IN_PROGRESS, fk_supervisor_employee=self.emp_sup1,
         )
         tm1 = TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         tm2 = TeamMember.objects.create(
-            fk_team=team, fk_student_id=self.stu2.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu2_rec, fk_student_batch=self.sb2,
             status=MemberStatusChoices.ACTIVE, is_representative=False,
         )
         pending_jr = TeamJoinRequest.objects.create(
-            fk_team=team, fk_student_id=self.stu4.id, fk_student_batch_id=2026,
+            fk_team=team, fk_student=self.stu4_rec, fk_student_batch=self.sb4,
             status=JoinRequestStatusChoices.PENDING, reason='طلب متأخر',
         )
         StudentProposal.objects.create(
@@ -711,28 +754,28 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
 
         # الفريق الأول يعتمد للمشرف 1 بنجاح
         t1 = ProjectTeam.objects.create(
-            fk_project=proj1, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
+            fk_project=proj1, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
             status=TeamStatusChoices.PENDING_APPROVAL,
         )
-        TeamMember.objects.create(fk_team=t1, fk_student_id=self.stu1.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE, is_representative=True)
-        TeamMember.objects.create(fk_team=t1, fk_student_id=self.stu2.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE)
+        TeamMember.objects.create(fk_team=t1, fk_student=self.stu1_rec, fk_student_batch=self.sb1, status=MemberStatusChoices.ACTIVE, is_representative=True)
+        TeamMember.objects.create(fk_team=t1, fk_student=self.stu2_rec, fk_student_batch=self.sb2, status=MemberStatusChoices.ACTIVE)
         TeamService.approve_team(
-            team=t1, actor_user_id=self.chair.id, supervisor_employee_id=self.sup1.id,
+            team=t1, actor_user_id=self.chair.id, supervisor_employee_id=self.emp_sup1.id,
             reason='أول فريق', actor_user=self.chair,
         )
 
         # الفريق الثاني لنفس المشرف 1 يُرفض لبلوغ الحد الأقصى (1)
         t2 = ProjectTeam.objects.create(
-            fk_project=proj2, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
+            fk_project=proj2, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
             status=TeamStatusChoices.PENDING_APPROVAL,
         )
-        TeamMember.objects.create(fk_team=t2, fk_student_id=self.stu3.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE, is_representative=True)
-        TeamMember.objects.create(fk_team=t2, fk_student_id=self.stu4.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE)
+        TeamMember.objects.create(fk_team=t2, fk_student=self.stu3_rec, fk_student_batch=self.sb3, status=MemberStatusChoices.ACTIVE, is_representative=True)
+        TeamMember.objects.create(fk_team=t2, fk_student=self.stu4_rec, fk_student_batch=self.sb4, status=MemberStatusChoices.ACTIVE)
         with self.assertRaises(ValidationException):
             TeamService.approve_team(
-                team=t2, actor_user_id=self.chair.id, supervisor_employee_id=self.sup1.id,
+                team=t2, actor_user_id=self.chair.id, supervisor_employee_id=self.emp_sup1.id,
                 reason='تجاوز السقف', actor_user=self.chair,
             )
 
@@ -740,12 +783,12 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         self.client.force_authenticate(user=self.chair)
         r_reassign = self.client.post(
             f'/gpms/team/{t1.id}/reassign-supervisor/',
-            {'new_supervisor_id': self.sup2.id, 'reason': 'توزيع أعباء الإشراف'},
+            {'new_supervisor_id': self.emp_sup2.id, 'reason': 'توزيع أعباء الإشراف'},
             format='json',
         )
         self.assertEqual(r_reassign.status_code, 200)
         t1.refresh_from_db()
-        self.assertEqual(t1.fk_supervisor_employee_id, self.sup2.id)
+        self.assertEqual(t1.fk_supervisor_employee_id, self.emp_sup2.id)
 
     def test_withdrawal_deadline_evaluated_against_created_at_not_now(self):
         SystemSetting.objects.update_or_create(
@@ -754,14 +797,14 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         proj = self._make_published_project('P0-WDD-1')
         approved_at = timezone.now() - timedelta(days=20)
         team = ProjectTeam.objects.create(
-            fk_project=proj, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.APPROVED, fk_supervisor_employee_id=self.sup1.id,
+            fk_project=proj, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.APPROVED, fk_supervisor_employee=self.emp_sup1,
             approved_at=approved_at,
         )
-        TeamMember.objects.create(fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE, is_representative=True)
-        TeamMember.objects.create(fk_team=team, fk_student_id=self.stu2.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE)
-        tm3 = TeamMember.objects.create(fk_team=team, fk_student_id=self.stu3.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE)
+        TeamMember.objects.create(fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1, status=MemberStatusChoices.ACTIVE, is_representative=True)
+        TeamMember.objects.create(fk_team=team, fk_student=self.stu2_rec, fk_student_batch=self.sb2, status=MemberStatusChoices.ACTIVE)
+        tm3 = TeamMember.objects.create(fk_team=team, fk_student=self.stu3_rec, fk_student_batch=self.sb3, status=MemberStatusChoices.ACTIVE)
 
         wreq = TeamWithdrawalRequest.objects.create(
             fk_team=team, fk_member=tm3, reason='قدم خلال المهلة', status=WithdrawalRequestStatusChoices.PENDING
@@ -780,12 +823,12 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
     def test_proposal_score_validation_weighted_criteria_and_final_approved_lock(self):
         proj = self._make_published_project('P0-PRP-1')
         team = ProjectTeam.objects.create(
-            fk_project=proj, fk_branch=self.college, fk_academic_year_id=2026,
-            fk_section_id=101, min_size_at_creation=2, capacity_snapshot=4,
-            status=TeamStatusChoices.APPROVED, fk_supervisor_employee_id=self.sup1.id,
+            fk_project=proj, fk_branch=self.college, fk_academic_year=self.ay,
+            fk_section=self.sec_cs, min_size_at_creation=2, capacity_snapshot=4,
+            status=TeamStatusChoices.APPROVED, fk_supervisor_employee=self.emp_sup1,
         )
-        TeamMember.objects.create(fk_team=team, fk_student_id=self.stu1.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE, is_representative=True)
-        TeamMember.objects.create(fk_team=team, fk_student_id=self.stu2.id, fk_student_batch_id=2026, status=MemberStatusChoices.ACTIVE)
+        TeamMember.objects.create(fk_team=team, fk_student=self.stu1_rec, fk_student_batch=self.sb1, status=MemberStatusChoices.ACTIVE, is_representative=True)
+        TeamMember.objects.create(fk_team=team, fk_student=self.stu2_rec, fk_student_batch=self.sb2, status=MemberStatusChoices.ACTIVE)
 
         proposal = StudentProposal.objects.create(fk_team=team, title='مقترح تقييم')
         v1 = ProposalService.submit_proposal_version(
@@ -795,14 +838,14 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         # درجة خارج 0..100 مرفوضة
         with self.assertRaises(ValidationException):
             ProposalService.supervisor_review(
-                proposal=proposal, version=v1, reviewer_employee_id=self.sup1.id,
+                proposal=proposal, version=v1, reviewer_employee_id=self.emp_sup1.id,
                 decision=DecisionChoices.APPROVED, score=120, actor_user=self.sup1,
             )
 
         # APPROVED بدون درجة أو معايير مرفوض
         with self.assertRaises(ValidationException):
             ProposalService.supervisor_review(
-                proposal=proposal, version=v1, reviewer_employee_id=self.sup1.id,
+                proposal=proposal, version=v1, reviewer_employee_id=self.emp_sup1.id,
                 decision=DecisionChoices.APPROVED, score=None, actor_user=self.sup1,
             )
 
@@ -816,7 +859,7 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         review = ProposalService.supervisor_review(
             proposal=proposal,
             version=v1,
-            reviewer_employee_id=self.sup1.id,
+            reviewer_employee_id=self.emp_sup1.id,
             decision=DecisionChoices.APPROVED,
             criteria_set_id=cset.id,
             criterion_scores={str(c1.id): 80, str(c2.id): 90},  # 0.4*80 + 0.6*90 = 32 + 54 = 86.00
@@ -894,7 +937,7 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
             is_all_specializations=False, is_all_levels=True, is_all_universities=True,
             fk_created_by=self.coordinator, fk_created_by_org=self.college,
         )
-        student_dto = UMSIntegrationBridge.get_student_by_user(self.stu1)
+        student_dto = UMSDataService.get_student_by_user(self.stu1)
         with self.assertRaises(ValidationException):
             EligibilityService.check_project_eligibility(student_dto, restricted_proj)
 
@@ -907,42 +950,32 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
 
     def test_main_dashboard_requires_auth_and_returns_real_gpms_counts(self):
         self.client.force_authenticate(user=None)
-        self.assertEqual(self.client.get('/system-management/dashboard/main/').status_code, 401)
+        self.assertEqual(self.client.get('/gpms/dashboard/').status_code, 401)
 
         self._make_published_project('P0-DASH-1')
         self.client.force_authenticate(user=self.coordinator)
-        resp = self.client.get('/system-management/dashboard/main/')
+        resp = self.client.get('/gpms/dashboard/')
         self.assertEqual(resp.status_code, 200)
         payload = resp.json().get('data', resp.json())
         self.assertEqual(
-            payload['statistics']['overview']['total_projects'],
+            payload['projects']['total'],
             SuggestedProject.objects.filter(is_deleted=False).count(),
         )
 
     def test_switch_context_persists_current_organization(self):
-        if hasattr(self.coordinator, 'user_organizations'):
-            self.coordinator.user_organizations.get_or_create(
-                fk_organization=self.college, defaults={'is_current': True}
-            )
-            self.coordinator.user_organizations.get_or_create(
-                fk_organization=self.university, defaults={'is_current': False}
-            )
+        # التحقق من تبديل سياق الفرع عبر ترويسة X-Organization-Id للمنسق المركزي وتقييده للمستخدم العادي
         self.client.force_authenticate(user=self.coordinator)
-        resp = self.client.post(
-            '/auth/user-organizations/switch-context/',
-            {'organization_id': self.university.id},
-            format='json',
-        )
+        resp = self.client.get('/gpms/dashboard/', HTTP_X_ORGANIZATION_ID=str(self.university.id))
         self.assertEqual(resp.status_code, 200)
-        self.coordinator.refresh_from_db()
-        self.assertEqual(self.coordinator.fk_organization_id, self.university.id)
-        if hasattr(self.coordinator, 'user_organizations') and self.coordinator.user_organizations.exists():
-            self.assertTrue(
-                self.coordinator.user_organizations.get(fk_organization=self.university).is_current
-            )
-            self.assertFalse(
-                self.coordinator.user_organizations.get(fk_organization=self.college).is_current
-            )
+        payload = resp.json().get('data', resp.json())
+        self.assertIn(self.university.id, payload['user_context']['branch_ids'])
+
+        # مستخدم عادي لا يمكنه تجاوز فرعه عبر X-Organization-Id
+        self.client.force_authenticate(user=self.uni_admin)
+        resp_uni = self.client.get('/gpms/dashboard/', HTTP_X_ORGANIZATION_ID=str(self.uni2.id))
+        self.assertEqual(resp_uni.status_code, 200)
+        payload_uni = resp_uni.json().get('data', resp_uni.json())
+        self.assertNotIn(self.uni2.id, payload_uni['user_context']['branch_ids'])
 
     def test_audit_service_ip_extraction_respects_use_proxy_ssl(self):
         factory = APIRequestFactory()
@@ -965,7 +998,7 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         resp = self.client.post(
             '/gpms/contact-inquiry/',
             {
-                'fk_student_id': self.stu3.id,  # محاولة انتحال طالب آخر
+                'fk_student_id': self.stu3_rec.id,  # محاولة انتحال طالب آخر
                 'inquiry_type': 'استفسار فني',
                 'message': 'رسالة اختبار',
             },
@@ -974,5 +1007,5 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
         self.assertIn(resp.status_code, (200, 201))
         inq = ContactInquiry.objects.filter(message='رسالة اختبار').order_by('-id').first()
         self.assertIsNotNone(inq)
-        self.assertEqual(inq.fk_student_id, self.stu1.id)
+        self.assertEqual(inq.fk_student_id, self.stu1_rec.id)
         self.assertEqual(inq.email, self.stu1.email)

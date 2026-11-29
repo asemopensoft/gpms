@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple, Type
 
 from django.conf import settings
-from django.db import connection, models
+from django.db import models
 from rest_framework import serializers
 
 from OpenSoftCoreV41.common.models.Branch import Organization
@@ -123,108 +123,12 @@ UMS_ONLY_MODELS: Tuple[Type[models.Model], ...] = (
     Announcement,
 )
 
-# خريطة الحقول المرجعية الصحيحة (Soft Integer Refs) نحو جداول UMS / Portal
-# تُستخدم أثناء الدمج لترجمة المعرّف المحلي إلى ex_id UUID المشترك بين UMS والبوابة.
-EXTERNAL_UMS_REF_MAP: Dict[str, Dict[str, str]] = {
-    'fk_student_id': {
-        'ums_table': 'student_affairs_student',
-        'portal_table': 'students_student',
-        'portal_model': 'students.Student',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_student_ex_id',
-    },
-    'fk_invited_student_id': {
-        'ums_table': 'student_affairs_student',
-        'portal_table': 'students_student',
-        'portal_model': 'students.Student',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_invited_student_ex_id',
-    },
-    'fk_submitted_by_id': {
-        'ums_table': 'student_affairs_student',
-        'portal_table': 'students_student',
-        'portal_model': 'students.Student',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_submitted_by_ex_id',
-    },
-    'fk_submitted_by_student_id': {
-        'ums_table': 'student_affairs_student',
-        'portal_table': 'students_student',
-        'portal_model': 'students.Student',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_submitted_by_student_ex_id',
-    },
-    'fk_student_batch_id': {
-        'ums_table': 'student_affairs_studentbatch',
-        'portal_table': 'students_studentacademic',
-        'portal_model': 'students.StudentAcademic',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_student_batch_ex_id',
-    },
-    'fk_supervisor_employee_id': {
-        'ums_table': 'employee_affairs_employee',
-        'portal_table': 'courses_instructor',
-        'portal_model': 'courses.Instructor',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_supervisor_employee_ex_id',
-    },
-    'fk_employee_id': {
-        'ums_table': 'employee_affairs_employee',
-        'portal_table': 'courses_instructor',
-        'portal_model': 'courses.Instructor',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_employee_ex_id',
-    },
-    'fk_reviewer_employee_id': {
-        'ums_table': 'employee_affairs_employee',
-        'portal_table': 'courses_instructor',
-        'portal_model': 'courses.Instructor',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_reviewer_employee_ex_id',
-    },
-    'fk_reviewed_by_employee_id': {
-        'ums_table': 'employee_affairs_employee',
-        'portal_table': 'courses_instructor',
-        'portal_model': 'courses.Instructor',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_reviewed_by_employee_ex_id',
-    },
-    'fk_academic_year_id': {
-        'ums_table': 'system_management_academicyear',
-        'portal_table': 'students_academicyear',
-        'portal_model': 'students.AcademicYear',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_academic_year_ex_id',
-    },
-    'fk_section_id': {
-        'ums_table': 'system_management_section',
-        'portal_table': 'coordination_acceptance_section',
-        'portal_model': 'coordination_acceptance.Section',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_section_ex_id',
-    },
-    'fk_specialization_id': {
-        'ums_table': 'system_management_specialization',
-        'portal_table': 'coordination_acceptance_major',
-        'portal_model': 'coordination_acceptance.Major',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_specialization_ex_id',
-    },
-    'fk_ums_specialization_id': {
-        'ums_table': 'system_management_specialization',
-        'portal_table': 'coordination_acceptance_major',
-        'portal_model': 'coordination_acceptance.Major',
-        'uuid_field': 'ex_id',
-        'emitted_key': 'fk_ums_specialization_ex_id',
-    },
-}
-
 # قواعد فضّ التعارض المرجعية للجداول ثنائية الاتجاه (Portal <-> UMS)
 CONFLICT_RESOLUTION_POLICY: Dict[str, str] = {
     'ProjectTeam': (
         'Portal owns team creation/edits while status in (FORMING, PENDING_APPROVAL). '
         'UMS is authoritative once status >= APPROVED and exclusively owns '
-        'fk_supervisor_employee_id, fk_approved_by, approved_at, decision_reason.'
+        'fk_supervisor_employee, fk_approved_by, approved_at, decision_reason.'
     ),
     'TeamMember': 'Portal manages membership during FORMING; UMS is authoritative after team approval.',
     'TeamInvitation': 'Portal owns student invitations and responses while team is FORMING.',
@@ -251,64 +155,12 @@ CONFLICT_RESOLUTION_POLICY: Dict[str, str] = {
 }
 
 
-def _resolve_external_uuid(table_candidates: Tuple[str, ...], pk_value: Optional[int]) -> Optional[str]:
-    """
-    يستعلم عن ex_id لسجل مرجعي خارجي (طالب/مشرف/سنة/تخصص/قسم) إن وُجد الجدول في القاعدة الحالية.
-    يعيد None بهدوء في بيئة GPMS المستقلة دون أي استثناء.
-    """
-    if pk_value in (None, ''):
-        return None
-    try:
-        existing_tables = set(connection.introspection.table_names())
-    except Exception:
-        return None
-
-    for table in table_candidates:
-        if table not in existing_tables:
-            continue
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(f'SELECT ex_id FROM {table} WHERE id = %s', [int(pk_value)])
-                row = cursor.fetchone()
-                if row and row[0]:
-                    return str(row[0])
-        except Exception:
-            continue
-    return None
-
-
-def _resolve_local_id_from_uuid(table_candidates: Tuple[str, ...], uuid_value: Optional[str]) -> Optional[int]:
-    """
-    يُترجم ex_id UUID الوارد من المزامنة إلى المفتاح المحلي id داخل جداول UMS/Portal.
-    """
-    if not uuid_value:
-        return None
-    try:
-        existing_tables = set(connection.introspection.table_names())
-    except Exception:
-        return None
-
-    for table in table_candidates:
-        if table not in existing_tables:
-            continue
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(f'SELECT id FROM {table} WHERE ex_id = %s', [str(uuid_value)])
-                row = cursor.fetchone()
-                if row and row[0] is not None:
-                    return int(row[0])
-        except Exception:
-            continue
-    return None
-
-
 class GPMSSyncBaseSerializer(SyncModelSerializer):
     """
     مُسلسل مزامنة قياسي لموديلات GPMS متوافق مع OpenSoftCoreV41.gate_sync:
     - يُصدر `ex_id` و`source_system` و`is_deleted` في كل سجل.
-    - يُصدر مفاتيح `ex_id` لجميع العلاقات الخارجية (ForeignKey/OneToOneField).
-    - يُصدر مفاتيح `*_ex_id` الإضافية للروابط الصحيحة نحو UMS/Portal (طالب، مشرف، سنة، قسم، تخصص)،
-      ويُترجمها تلقائياً عند الاستقبال (inbound) إلى المعرفات المحلية.
+    - يُصدر مفاتيح `ex_id` لجميع العلاقات الخارجية (ForeignKey/OneToOneField) عبر Django ORM مباشرة
+      بما يشمل روابط UMS المباشرة (Student, StudentBatch, Employee, Section, Specialization, AcademicYear).
     """
 
     source_system = serializers.SerializerMethodField()
@@ -322,7 +174,7 @@ class GPMSSyncBaseSerializer(SyncModelSerializer):
         data['source_system'] = self.get_source_system(instance)
         data['is_deleted'] = bool(getattr(instance, 'is_deleted', False))
 
-        # استبدال قيم ForeignKey/OneToOneField بمعرف ex_id الموحد للكيان المرتبط
+        # استبدال قيم ForeignKey/OneToOneField بمعرف ex_id الموحد للكيان المرتبط عبر Django ORM
         for field in instance._meta.concrete_fields:
             if isinstance(field, (models.ForeignKey, models.OneToOneField)):
                 rel_obj = getattr(instance, field.name, None)
@@ -330,37 +182,8 @@ class GPMSSyncBaseSerializer(SyncModelSerializer):
                     data[field.name] = str(rel_obj.ex_id)
                 elif rel_obj is None:
                     data[field.name] = None
-            elif field.name in EXTERNAL_UMS_REF_MAP:
-                ref_cfg = EXTERNAL_UMS_REF_MAP[field.name]
-                raw_id = getattr(instance, field.name, None)
-                resolved_uuid = _resolve_external_uuid(
-                    (ref_cfg['ums_table'], ref_cfg['portal_table']),
-                    raw_id,
-                )
-                if resolved_uuid:
-                    data[ref_cfg['emitted_key']] = resolved_uuid
 
         return data
-
-    def to_internal_value(self, data):
-        mutable = data.copy() if hasattr(data, 'copy') else dict(data)
-        model = self.Meta.model
-        concrete_names = {f.name for f in model._meta.concrete_fields}
-
-        # ترجمة مفاتيح *_ex_id الخارجية نحو المعرفات المحلية (id) عند الاستقبال
-        for field_name, ref_cfg in EXTERNAL_UMS_REF_MAP.items():
-            if field_name not in concrete_names:
-                continue
-            emitted_key = ref_cfg['emitted_key']
-            if emitted_key in mutable and mutable[emitted_key]:
-                local_id = _resolve_local_id_from_uuid(
-                    (ref_cfg['ums_table'], ref_cfg['portal_table']),
-                    mutable.pop(emitted_key),
-                )
-                if local_id is not None:
-                    mutable[field_name] = local_id
-
-        return super().to_internal_value(mutable)
 
 
 _SERIALIZER_CACHE: Dict[Type[models.Model], Type[GPMSSyncBaseSerializer]] = {}
@@ -881,7 +704,6 @@ def register_gpms_sync_factories() -> List[RegisterModelType]:
 __all__ = [
     'GPMS_SYNC_GROUP',
     'UMS_ONLY_MODELS',
-    'EXTERNAL_UMS_REF_MAP',
     'CONFLICT_RESOLUTION_POLICY',
     'GPMSSyncBaseSerializer',
     'build_gpms_sync_serializer',

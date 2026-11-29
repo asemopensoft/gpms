@@ -70,8 +70,8 @@ class GPMSAccessControl:
             roles.add(GPMSRoleChoices.R04_UNIVERSITY_ADMIN)
 
         # 4. رئيس القسم (R05)
-        from gpms.services.ums_bridge import UMSIntegrationBridge
-        emp_dto = UMSIntegrationBridge.get_employee_by_user(user)
+        from gpms.services.ums_queries import UMSDataService
+        emp_dto = UMSDataService.get_employee_by_user(user)
         if (
             'r05' in group_names
             or 'gpms department heads' in group_names
@@ -210,8 +210,8 @@ class GPMSAccessControl:
     @classmethod
     def get_chair_section_ids(cls, user) -> List[int]:
         """استرجاع الأقسام الأكاديمية التي يرأسها المستخدم (R05)"""
-        from gpms.services.ums_bridge import UMSIntegrationBridge
-        emp = UMSIntegrationBridge.get_employee_by_user(user)
+        from gpms.services.ums_queries import UMSDataService
+        emp = UMSDataService.get_employee_by_user(user)
         if emp and emp.is_department_head:
             return emp.headed_section_ids
         return []
@@ -252,14 +252,14 @@ class GPMSAccessControl:
 
         if section_id is None:
             if team is not None and team.status == TeamStatusChoices.PENDING_SECTION:
-                from gpms.services.ums_bridge import UMSIntegrationBridge
+                from gpms.services.ums_queries import UMSDataService
                 student_ids = list(
                     team.members.filter(
                         status=MemberStatusChoices.ACTIVE,
                         is_deleted=False,
                     ).values_list('fk_student_id', flat=True)
                 )
-                students_map = UMSIntegrationBridge.get_students_map(student_ids)
+                students_map = UMSDataService.get_students_map(student_ids)
                 candidate_sections = {
                     dto.section_id
                     for dto in students_map.values()
@@ -280,8 +280,8 @@ class GPMSAccessControl:
         if GPMSRoleChoices.R06_SUPERVISOR not in roles and GPMSRoleChoices.R05_DEPT_HEAD not in roles:
             raise PermissionDenied('هذه العملية محصورة بالمشرف الأكاديمي فقط.')
 
-        from gpms.services.ums_bridge import UMSIntegrationBridge
-        emp = UMSIntegrationBridge.get_employee_by_user(user)
+        from gpms.services.ums_queries import UMSDataService
+        emp = UMSDataService.get_employee_by_user(user)
         if not emp:
             raise PermissionDenied('لم يتم العثور على سجل وظيفي للمشرف في نظام الجامعات.')
 
@@ -293,8 +293,8 @@ class GPMSAccessControl:
     @classmethod
     def require_team_representative(cls, user, team: ProjectTeam) -> int:
         """التحقق من أن المستخدم المتصل هو الطالب ممثل الفريق النشط"""
-        from gpms.services.ums_bridge import UMSIntegrationBridge
-        student = UMSIntegrationBridge.get_student_by_user(user)
+        from gpms.services.ums_queries import UMSDataService
+        student = UMSDataService.get_student_by_user(user)
         if not student:
             raise PermissionDenied('هذه العملية متاحة فقط للطالب ممثل الفريق.')
 

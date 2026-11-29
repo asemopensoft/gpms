@@ -79,54 +79,89 @@ class Command(BaseCommand):
 
         stats = {}
 
+        from django.core.management import call_command
+        from system_management.models.AcademicYear import AcademicYear
+        from system_management.models.Section import Section
+        from system_management.models.Specialization import Specialization
+        from employee_affairs.models.Employee import Employee
+        from student_affairs.models.Student import Student
+        from student_affairs.models.StudentBatch import StudentBatch
+
+        # ضمان وجود بيئة UMS الأكاديمية (الأقسام، التخصصات، السنوات، الموظفون، الطلاب) أولاً قبل إنشاء مفاتيح GPMS الأجنبية
+        if (
+            not AcademicYear.objects.filter(is_deleted=False).exists()
+            or not Section.objects.filter(is_deleted=False).exists()
+            or not Student.objects.filter(is_deleted=False).exists()
+            or not Employee.objects.filter(is_deleted=False).exists()
+        ):
+            call_command('seed_ums_local_environment')
+
         with transaction.atomic():
             # ─────────────────────────────────────────────────────────────
-            # 1. النظام والمؤسسات والمستخدمين
+            # 1. المؤسسات والمستخدمين ومرجعيات UMS الحقيقية (ORM مباشر)
             # ─────────────────────────────────────────────────────────────
-            system, _ = System.objects.using('screen').update_or_create(
-                id=1,
-                defaults={
-                    'name_ar': 'نظام إدارة المشاريع البحثية والتخرج',
-                    'name_en': 'GPMS System',
-                    'description': 'منظومة إدارة وتنسيق مشاريع التخرج والبحوث العلمية',
-                    'is_main': True,
-                    'icon': 'mdi-school',
-                    'for_company': True,
-                    'for_college': True,
-                    'for_admin': True,
-                    'order': 1,
-                }
+            university = (
+                Organization.objects.filter(branch_no="DSU-01", is_deleted=False).first()
+                or Organization.objects.filter(company_level=CompanyLevel.COMPANY, is_deleted=False).order_by('id').first()
             )
-
-            # الجامعة والكلية
-            university, _ = Organization.objects.get_or_create(
-                name_ar="جامعة المستقبل للتكنولوجيا والعلوم",
-                defaults={
-                    "name_en": "Future University of Technology and Science",
-                    "company_level": CompanyLevel.COMPANY,
-                    "type_of_main_system": TypeOfMainSystemChoices.UNIVERSITY,
-                    "branch_no": "FUT-01",
-                    "description": "جامعة رائدة في مجالات الحاسوب والذكاء الاصطناعي والعلوم التطبيقية.",
-                }
-            )
-            college, _ = Organization.objects.get_or_create(
-                name_ar="كلية الحاسوب والذكاء الاصطناعي",
-                defaults={
-                    "name_en": "Faculty of Computing and Artificial Intelligence",
-                    "company_level": CompanyLevel.COLLEGE,
-                    "type_of_main_system": TypeOfMainSystemChoices.UNIVERSITY,
-                    "fk_parent_organization": university,
-                    "branch_no": "FCAI-01",
-                    "description": "الكلية الحاضنة لأقسام علوم الحاسوب، الذكاء الاصطناعي، وهندسة البرمجيات.",
-                }
-            )
-
-            for org in [university, college]:
-                CompanySystem.objects.using('screen').get_or_create(
-                    company_id=org.id,
-                    fk_system_id=system.id,
-                    defaults={'order': 1}
+            if not university:
+                university = Organization.objects.create(
+                    name_ar="جامعة العلوم الرقمية",
+                    name_en="Digital Sciences University",
+                    company_level=CompanyLevel.COMPANY,
+                    type_of_main_system=TypeOfMainSystemChoices.UNIVERSITY,
+                    branch_no="DSU-01",
+                    description="الجامعة الأم الحاضنة لكليات الحاسوب والهندسة والعلوم التطبيقية.",
                 )
+            college = (
+                Organization.objects.filter(branch_no="FCIT-01", is_deleted=False).first()
+                or Organization.objects.filter(
+                    fk_parent_organization=university, company_level=CompanyLevel.COLLEGE, is_deleted=False
+                ).order_by('id').first()
+            )
+            if not college:
+                college = Organization.objects.create(
+                    name_ar="كلية الحاسوب وتقنية المعلومات",
+                    name_en="Faculty of Computer & Information Technology",
+                    company_level=CompanyLevel.COLLEGE,
+                    type_of_main_system=TypeOfMainSystemChoices.UNIVERSITY,
+                    fk_parent_organization=university,
+                    branch_no="FCIT-01",
+                    description="الكلية الحاضنة لأقسام علوم الحاسوب، الذكاء الاصطناعي، وهندسة البرمجيات.",
+                )
+
+            gpms_system = System.objects.using('screen').filter(name_en='GPMS System', is_deleted=False).first()
+            if gpms_system:
+                for org in [university, college]:
+                    CompanySystem.objects.using('screen').get_or_create(
+                        company_id=org.id,
+                        fk_system_id=gpms_system.id,
+                        defaults={'order': gpms_system.order or 13}
+                    )
+
+            ay_2026 = (
+                AcademicYear.objects.filter(is_cournt=True, is_deleted=False).order_by('-id').first()
+                or AcademicYear.objects.filter(is_deleted=False).order_by('-id').first()
+            )
+            ay_2025 = (
+                AcademicYear.objects.filter(year_m='2025-2026', is_deleted=False).first()
+                or ay_2026
+            )
+            sec_cs = (
+                Section.objects.filter(section_code='CS-AI', is_deleted=False).first()
+                or Section.objects.filter(is_deleted=False).order_by('id').first()
+            )
+            sec_se = (
+                Section.objects.filter(section_code='SE-IS', is_deleted=False).first()
+                or sec_cs
+            )
+            spec_cs = (
+                Specialization.objects.filter(specialization_code='CS', is_deleted=False).first()
+                or Specialization.objects.filter(is_deleted=False).order_by('id').first()
+            )
+            spec_ai = Specialization.objects.filter(specialization_code='AI', is_deleted=False).first() or spec_cs
+            spec_se = Specialization.objects.filter(specialization_code='SE', is_deleted=False).first() or spec_cs
+            spec_cyb = Specialization.objects.filter(specialization_code='CYB', is_deleted=False).first() or spec_cs
 
             # أنواع المستخدمين
             user_type_model = User._meta.get_field('fk_user_type').related_model
@@ -164,6 +199,7 @@ class Command(BaseCommand):
             }
             users = {}
             for uname, email, fname, lname, utype, is_staff, is_super, is_mgr in users_spec:
+                target_org = university if uname in ("admin", "coordinator") else college
                 u, _ = User.objects.update_or_create(
                     username=uname,
                     defaults={
@@ -171,7 +207,7 @@ class Command(BaseCommand):
                         "first_name": fname,
                         "last_name": lname,
                         "password": make_password("Admin@123456"),
-                        "fk_organization": college,
+                        "fk_organization": target_org,
                         "fk_user_type": utype,
                         "is_staff": is_staff,
                         "is_superuser": is_super,
@@ -186,7 +222,13 @@ class Command(BaseCommand):
                     if grp:
                         u.groups.add(grp)
                 users[uname] = u
-            self.stdout.write(self.style.SUCCESS(f"✓ المستخدمون والمؤسسات جاهزة ({len(users)} مستخدمين)"))
+
+            emp_of = lambda uname: Employee.objects.get(fk_user=users[uname], is_deleted=False)
+            stu_of = lambda uname: Student.objects.get(fk_user=users[uname], is_deleted=False)
+            sb_of = lambda uname: StudentBatch.objects.filter(
+                fk_student=stu_of(uname), is_current=True, is_deleted=False
+            ).order_by('-id').first()
+            self.stdout.write(self.style.SUCCESS(f"✓ المستخدمون والمؤسسات ومرجعيات UMS جاهزة ({len(users)} مستخدمين)"))
 
             # ─────────────────────────────────────────────────────────────
             # 2. التصنيفات الديناميكية (Classifications)
@@ -416,16 +458,16 @@ class Command(BaseCommand):
             stats['SuggestedProject'] = SuggestedProject.objects.count()
             stats['ProjectTag'] = ProjectTag.objects.count()
 
-            # قيود التخصصات والمستويات والجامعات للمشاريع المقيدة
+            # قيود التخصصات والمستويات والجامعات للمشاريع المقيدة (بمفاتيح ForeignKey حقيقية نحو UMS)
             p1 = projects["PRJ-2026-001"]
-            for spec_id in [101, 102, 103]:  # علوم حاسوب، ذكاء اصطناعي، نظم معلومات
-                SuggestedProjectSpecialization.objects.get_or_create(fk_project=p1, fk_specialization_id=spec_id)
+            for spec_obj in [spec_cs, spec_ai, spec_se]:
+                SuggestedProjectSpecialization.objects.get_or_create(fk_project=p1, fk_specialization=spec_obj)
             for lvl in [4, 5]:
                 SuggestedProjectLevel.objects.get_or_create(fk_project=p1, level_number=lvl)
 
             p3 = projects["PRJ-2026-003"]
-            for spec_id in [101, 104]:  # علوم حاسوب، أمن سيبراني
-                SuggestedProjectSpecialization.objects.get_or_create(fk_project=p3, fk_specialization_id=spec_id)
+            for spec_obj in [spec_cs, spec_cyb]:
+                SuggestedProjectSpecialization.objects.get_or_create(fk_project=p3, fk_specialization=spec_obj)
             SuggestedProjectUniversity.objects.get_or_create(fk_project=p3, fk_branch=college)
 
             stats['SuggestedProjectSpecialization'] = SuggestedProjectSpecialization.objects.count()
@@ -476,8 +518,9 @@ class Command(BaseCommand):
                 defaults={
                     "fk_suggested_project": projects["PRJ-2026-001"],
                     "fk_branch": college,
-                    "fk_academic_year_id": 2025,
-                    "fk_section_id": 101,
+                    "fk_academic_year": ay_2025,
+                    "fk_section": sec_cs,
+                    "fk_supervisor_employee": emp_of("supervisor"),
                     "team_members_snapshot": [
                         {"name": "محمد علي يحيى", "role": "قائد ومطور الذكاء الاصطناعي", "grade": 98},
                         {"name": "أروى عبدالرحمن", "role": "مهندسة معالجة البيانات والربط", "grade": 95},
@@ -496,8 +539,9 @@ class Command(BaseCommand):
                 defaults={
                     "fk_suggested_project": projects["PRJ-2026-002"],
                     "fk_branch": college,
-                    "fk_academic_year_id": 2025,
-                    "fk_section_id": 102,
+                    "fk_academic_year": ay_2025,
+                    "fk_section": sec_se,
+                    "fk_supervisor_employee": emp_of("supervisor_salem"),
                     "team_members_snapshot": [
                         {"name": "بلال سعيد المقطري", "role": "مطور إنترنت الأشياء والحساسات", "grade": 93},
                         {"name": "دينا حسام الدين", "role": "مطورة الواجهات والأنظمة السحابية", "grade": 91},
@@ -516,71 +560,66 @@ class Command(BaseCommand):
             # ─────────────────────────────────────────────────────────────
             # 4. الفرق والعضويات والطلبات (Teams & Memberships)
             # ─────────────────────────────────────────────────────────────
-            # Team 1: معتمد وقيد التنفيذ (متوافق مع البروبوزل FINAL_APPROVED و BR23)
-            current_year_id = SettingsService.get_current_academic_year_id(branch_id=college.id)
             team1, _ = ProjectTeam.objects.update_or_create(
                 fk_project=projects["PRJ-2026-001"],
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": current_year_id,
-                    "fk_section_id": 101,
+                    "fk_academic_year": ay_2026,
+                    "fk_section": sec_cs,
                     "min_size_at_creation": 2,
                     "capacity_snapshot": 5,
                     "status": TeamStatusChoices.IN_PROGRESS,
-                    "fk_supervisor_employee_id": users["supervisor"].id,
+                    "fk_supervisor_employee": emp_of("supervisor"),
                     "fk_approved_by": users["chair"],
                     "approved_at": timezone.now() - timedelta(days=5),
                     "decision_reason": "فريق مكتمل ومؤهل أكاديمياً وتم اعتماد مقترحه نهائياً لبدء التنفيذ.",
                 }
             )
-            # أعضاء الفريق 1 (3 أعضاء > الحد الأدنى 2 — يسمح باختبار طلب الانسحاب BR23)
             tm1_lead, _ = TeamMember.objects.update_or_create(
-                fk_team=team1, fk_student_id=users["student_lead"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=35)}
+                fk_team=team1, fk_student=stu_of("student_lead"),
+                defaults={"fk_student_batch": sb_of("student_lead"), "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=35)}
             )
             tm1_m1, _ = TeamMember.objects.update_or_create(
-                fk_team=team1, fk_student_id=users["student_omar"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=33)}
+                fk_team=team1, fk_student=stu_of("student_omar"),
+                defaults={"fk_student_batch": sb_of("student_omar"), "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=33)}
             )
             tm1_m2, _ = TeamMember.objects.update_or_create(
-                fk_team=team1, fk_student_id=users["student_sara"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=32)}
+                fk_team=team1, fk_student=stu_of("student_sara"),
+                defaults={"fk_student_batch": sb_of("student_sara"), "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=32)}
             )
 
-            # Team 2: بانتظار الاعتماد (Pending Approval) — 3 أعضاء مستوفين للحد الأدنى 3 وبدون مشرف قبل الاعتماد (QA-013)
             team2, _ = ProjectTeam.objects.update_or_create(
                 fk_project=projects["PRJ-2026-003"],
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": current_year_id,
-                    "fk_section_id": 101,
+                    "fk_academic_year": ay_2026,
+                    "fk_section": sec_cs,
                     "min_size_at_creation": 3,
                     "capacity_snapshot": 4,
                     "status": TeamStatusChoices.PENDING_APPROVAL,
-                    "fk_supervisor_employee_id": None,
+                    "fk_supervisor_employee": None,
                     "decision_reason": "تم استكمال الحد الأدنى (3 طلاب) وبانتظار اعتماد رئيس القسم وتعيين المشرف رسمياً.",
                 }
             )
             tm2_m1, _ = TeamMember.objects.update_or_create(
-                fk_team=team2, fk_student_id=users["student_tariq"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=10)}
+                fk_team=team2, fk_student=stu_of("student_tariq"),
+                defaults={"fk_student_batch": sb_of("student_tariq"), "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=10)}
             )
             TeamMember.objects.update_or_create(
-                fk_team=team2, fk_student_id=users["student_noor"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=9)}
+                fk_team=team2, fk_student=stu_of("student_noor"),
+                defaults={"fk_student_batch": sb_of("student_noor"), "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=9)}
             )
             TeamMember.objects.update_or_create(
-                fk_team=team2, fk_student_id=users["student_faisal"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=8)}
+                fk_team=team2, fk_student=stu_of("student_faisal"),
+                defaults={"fk_student_batch": sb_of("student_faisal"), "status": MemberStatusChoices.ACTIVE, "is_representative": False, "joined_at": timezone.now() - timedelta(days=8)}
             )
 
-            # Team 3: قيد التشكيل (Forming)
             team3, _ = ProjectTeam.objects.update_or_create(
                 fk_project=projects["PRJ-2026-002"],
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": current_year_id,
-                    "fk_section_id": 102,
+                    "fk_academic_year": ay_2026,
+                    "fk_section": sec_cs,
                     "min_size_at_creation": 2,
                     "capacity_snapshot": 4,
                     "status": TeamStatusChoices.FORMING,
@@ -588,8 +627,8 @@ class Command(BaseCommand):
                 }
             )
             tm3_m1, _ = TeamMember.objects.update_or_create(
-                fk_team=team3, fk_student_id=users["student_hind"].id,
-                defaults={"fk_student_batch_id": current_year_id, "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=5)}
+                fk_team=team3, fk_student=stu_of("student_hind"),
+                defaults={"fk_student_batch": sb_of("student_hind"), "status": MemberStatusChoices.ACTIVE, "is_representative": True, "joined_at": timezone.now() - timedelta(days=5)}
             )
 
             stats['ProjectTeam'] = ProjectTeam.objects.count()
@@ -602,7 +641,7 @@ class Command(BaseCommand):
                 defaults={
                     "reason": "اعتماد تشكيل الفريق وتكليف د. خالد منصور بالإشراف الأكاديمي.",
                     "fk_actor": users["chair"],
-                    "fk_supervisor_employee_id": users["supervisor"].id,
+                    "fk_supervisor_employee": emp_of("supervisor"),
                     "is_override": False,
                 }
             )
@@ -620,9 +659,9 @@ class Command(BaseCommand):
             # طلبات الانضمام (Join Requests)
             TeamJoinRequest.objects.update_or_create(
                 fk_team=team2,
-                fk_student_id=users["student_yasser"].id,
+                fk_student=stu_of("student_yasser"),
                 defaults={
-                    "fk_student_batch_id": 202600 + users["student_yasser"].id,
+                    "fk_student_batch": sb_of("student_yasser"),
                     "reason": "رغبة في الانضمام لفريق البلوكشين لامتلاك خبرة في أمن المعلومات وتطوير الويب.",
                     "status": JoinRequestStatusChoices.PENDING,
                     "submitted_at": timezone.now() - timedelta(days=2),
@@ -631,9 +670,9 @@ class Command(BaseCommand):
             )
             TeamJoinRequest.objects.update_or_create(
                 fk_team=team1,
-                fk_student_id=users["student_yasser"].id,
+                fk_student=stu_of("student_yasser"),
                 defaults={
-                    "fk_student_batch_id": 202600 + users["student_yasser"].id,
+                    "fk_student_batch": sb_of("student_yasser"),
                     "reason": "طلب انضمام سابق لفريق التشخيص الطبي.",
                     "status": JoinRequestStatusChoices.REJECTED,
                     "submitted_at": timezone.now() - timedelta(days=15),
@@ -659,13 +698,12 @@ class Command(BaseCommand):
             # ─────────────────────────────────────────────────────────────
             # 5. الاقتراحات والبروبوزل ودورة الاعتمادات (Proposals)
             # ─────────────────────────────────────────────────────────────
-            # اقتراحات الطلاب (Student Suggestions)
             StudentSuggestion.objects.update_or_create(
                 title="منصة التنبؤ بانتشار الأوبئة الموسمية عبر تحليل بيانات التواصل الاجتماعي",
                 defaults={
-                    "fk_student_id": users["student_lead"].id,
-                    "fk_student_batch_id": 2026,
-                    "fk_specialization_id": 101,
+                    "fk_student": stu_of("student_lead"),
+                    "fk_student_batch": sb_of("student_lead"),
+                    "fk_specialization": spec_cs,
                     "fk_output_type": ots["AI"],
                     "fk_track": tracks["مسار الذكاء الاصطناعي ومعالجة البيانات"],
                     "description": "استخدام خوارزميات معالجة اللغة الطبيعية واستخراج مؤشرات تفشي الإنفلونزا والأمراض الموسمية جغرافياً.",
@@ -682,9 +720,9 @@ class Command(BaseCommand):
             StudentSuggestion.objects.update_or_create(
                 title="نظام تحكيم المناظرات الطلابية الأكاديمية بالذكاء الاصطناعي",
                 defaults={
-                    "fk_student_id": users["student_tariq"].id,
-                    "fk_student_batch_id": 2026,
-                    "fk_specialization_id": 101,
+                    "fk_student": stu_of("student_tariq"),
+                    "fk_student_batch": sb_of("student_tariq"),
+                    "fk_specialization": spec_cs,
                     "fk_output_type": ots["AI"],
                     "fk_track": tracks["مسار الذكاء الاصطناعي ومعالجة البيانات"],
                     "description": "تحليل الحجج المنطقية وقياس فترات التحدث وكشف المغالطات الصورية في المناظرات.",
@@ -700,9 +738,9 @@ class Command(BaseCommand):
             StudentSuggestion.objects.update_or_create(
                 title="تطبيق التوجيه الصوتي الداخلي للمكفوفين داخل مرافق الحرم الجامعي",
                 defaults={
-                    "fk_student_id": users["student_sara"].id,
-                    "fk_student_batch_id": 2026,
-                    "fk_specialization_id": 102,
+                    "fk_student": stu_of("student_sara"),
+                    "fk_student_batch": sb_of("student_sara"),
+                    "fk_specialization": spec_se,
                     "fk_output_type": ots["SW"],
                     "fk_track": tracks["مسار هندسة البرمجيات والأنظمة الموزعة"],
                     "description": "تطبيق يعتمد على تقنية تقريب المواقع بالبلوتوث (BLE Beacons) وإرشاد الطلاب ذوي الإعاقة البصرية صوتياً داخل القاعات والمختبرات.",
@@ -723,13 +761,12 @@ class Command(BaseCommand):
                     "current_version": 2,
                 }
             )
-            # النسخة 1 (طُلب عليها تعديل) مع ملف PDF صالح ولقطة الفريق (QA-013)
             team1_snap = ProposalService.build_team_snapshot(team1)
             pv1, _ = ProposalVersion.objects.update_or_create(
                 fk_proposal=prop1,
                 version_number=1,
                 defaults={
-                    "fk_submitted_by_id": users["student_lead"].id,
+                    "fk_submitted_by": stu_of("student_lead"),
                     "problem_statement": "صعوبة وسرعة تشخيص التهابات الصدر والأورام من صور الأشعة وتراكم الطوابير.",
                     "proposed_solution": "بناء شبكة عصبية التوائية لتصنيف الصور إلى 4 فئات مرضية.",
                     "methodology": "منهجية Scrum سريعة وتدريب على مجموعة بيانات ChestX-ray14.",
@@ -740,12 +777,11 @@ class Command(BaseCommand):
             )
             if not pv1.file:
                 pv1.file.save("demo_team1_v1.pdf", _make_demo_pdf("demo_team1_v1.pdf", "PulseChest AI v1"), save=True)
-            # النسخة 2 (النسخة النهائية المعتمدة)
             pv2, _ = ProposalVersion.objects.update_or_create(
                 fk_proposal=prop1,
                 version_number=2,
                 defaults={
-                    "fk_submitted_by_id": users["student_lead"].id,
+                    "fk_submitted_by": stu_of("student_lead"),
                     "problem_statement": "الحاجة الماسة لتسريع تشخيص صور الأشعة الصدرية مع توفير شروحات قابلة للتفسير (Explainable AI - Grad-CAM) لدعم قرارات الأطباء بأمان.",
                     "proposed_solution": "نموذج رؤية حاسوبية عالي الدقة مبني على Vision Transformers مع خريطة حرارية لتوضيح موضع الإصابة وبوابة ويب للأطباء.",
                     "methodology": "منهجية Agile Scrum على 4 مراحل محكمة تشمل التحقق الأخلاقي واختبارات الأمان وحماية بيانات المرضى وفق معايير HIPAA.",
@@ -757,16 +793,13 @@ class Command(BaseCommand):
             if not pv2.file:
                 pv2.file.save("demo_team1_v2.pdf", _make_demo_pdf("demo_team1_v2.pdf", "PulseChest AI v2"), save=True)
 
-            # مراجعات المشرف على النسخ
-            # تقييم المعايير
             crit_set1, _ = CriteriaSet.objects.get_or_create(
                 name_ar="المعايير الموحدة لتقييم مقترحات مشاريع التخرج - البرمجيات والذكاء الاصطناعي",
                 defaults={"fk_output_type": ots["SW"], "version": 1, "is_published": True}
             )
-            # مراجعة v1 (طلب تعديل)
             ProposalReview.objects.get_or_create(
                 fk_version=pv1,
-                fk_reviewer_employee_id=users["supervisor"].id,
+                fk_reviewer_employee=emp_of("supervisor"),
                 defaults={
                     "fk_criteria_set": crit_set1,
                     "decision": DecisionChoices.CHANGES_REQUESTED,
@@ -775,10 +808,9 @@ class Command(BaseCommand):
                     "review_notes": "المقترح ممتاز من حيث الفكرة، ولكن يحتاج تفصيل أكثر في كيفية معالجة خصوصية البيانات الطبية وإضافة تقنية الذكاء الاصطناعي القابل للتفسير Grad-CAM.",
                 }
             )
-            # مراجعة v2 (موافقة المشرف)
             ProposalReview.objects.get_or_create(
                 fk_version=pv2,
-                fk_reviewer_employee_id=users["supervisor"].id,
+                fk_reviewer_employee=emp_of("supervisor"),
                 defaults={
                     "fk_criteria_set": crit_set1,
                     "decision": DecisionChoices.APPROVED,
@@ -788,7 +820,6 @@ class Command(BaseCommand):
                 }
             )
 
-            # قرار رئيس القسم على خطة المشروع
             ProposalChairDecision.objects.get_or_create(
                 fk_proposal=prop1,
                 fk_version=pv2,
@@ -799,7 +830,6 @@ class Command(BaseCommand):
                 }
             )
 
-            # خطة المشروع للفريق 2 (بانتظار اعتماد الفريق وفق WF12/BR26 — QA-013)
             prop2, _ = StudentProposal.objects.update_or_create(
                 fk_team=team2,
                 defaults={
@@ -812,7 +842,7 @@ class Command(BaseCommand):
                 fk_proposal=prop2,
                 version_number=1,
                 defaults={
-                    "fk_submitted_by_id": users["student_tariq"].id,
+                    "fk_submitted_by": stu_of("student_tariq"),
                     "problem_statement": "تزوير الوثائق وصعوبة التحقق الرقمي بين المؤسسات وسفارات الابتعاث.",
                     "proposed_solution": "توقيع هاش الشهادة على شبكة بلوكشين خاصة مع واجهة ويب للمطابقة اللحظية.",
                     "methodology": "تصميم معماري وتجربة العقود الذكية على شبكة محلية.",
@@ -908,7 +938,7 @@ class Command(BaseCommand):
             # الخطة السنوية
             y_roadmap, _ = YearlyRoadmap.objects.update_or_create(
                 fk_template=rtemp,
-                fk_academic_year_id=2026,
+                fk_academic_year=ay_2026,
                 fk_branch=college,
                 defaults={"is_customized": True}
             )
@@ -941,13 +971,13 @@ class Command(BaseCommand):
                     fk_team=team1,
                     fk_yearly_roadmap_phase=first_y_phase,
                     defaults={
-                        "fk_submitted_by_student_id": users["student_lead"].id,
+                        "fk_submitted_by_student": stu_of("student_lead"),
                         "progress_percent": 100,
                         "description": "تم استكمال تشكيل الفريق وتوزيع الأدوار واعتماد خطة المشروع النهائية بنجاح.",
                         "deliverables": ["وثيقة خطة المشروع المعتمدة v2", "خطة توزيع المهام"],
                         "status": ProgressUpdateStatusChoices.APPROVED,
                         "supervisor_feedback": "إنجاز ممتاز ومطابق للجدول الزمني المعتمد.",
-                        "fk_reviewed_by_employee_id": users["supervisor"].id,
+                        "fk_reviewed_by_employee": emp_of("supervisor"),
                         "reviewed_at": timezone.now() - timedelta(days=10),
                     }
                 )
@@ -1063,8 +1093,8 @@ class Command(BaseCommand):
 
             # إعدادات النظام (System Settings)
             settings_data = [
-                ("CURRENT_ACADEMIC_YEAR", {"year": "2026/2027", "semester": 1, "is_active": True}, "السنة الأكاديمية النشطة حالياً"),
-                ("CURRENT_ACADEMIC_YEAR_ID", 2026, "معرف السنة الأكاديمية الحالية"),
+                ("CURRENT_ACADEMIC_YEAR", {"year": ay_2026.year_m, "semester": 1, "is_active": True}, "السنة الأكاديمية النشطة حالياً"),
+                ("CURRENT_ACADEMIC_YEAR_ID", ay_2026.id, "معرف السنة الأكاديمية الحالية من UMS"),
                 ("PROPOSAL_MAX_FILE_SIZE_MB", 10, "الحد الأقصى لحجم ملف خطة المشروع PDF بالميجابايت (BR27)"),
                 ("WITHDRAWAL_WINDOW_DAYS", 14, "مهلة تقديم طلبات الانسحاب بالأيام التقويمية بعد اعتماد الفريق (BR21)"),
                 ("WITHDRAWAL_LOCK_PHASE_ORDER", 2, "رقم المرحلة في الخطة السنوية التي يقفل عندها الانسحاب (BR22)"),
@@ -1080,6 +1110,7 @@ class Command(BaseCommand):
             for k, val, dsc in settings_data:
                 SystemSetting.objects.update_or_create(
                     key=k,
+                    fk_branch=None,
                     defaults={
                         "value": val,
                         "description": dsc,
@@ -1094,9 +1125,9 @@ class Command(BaseCommand):
                 email="student.inq@future.edu",
                 inquiry_type="استفسار عن تشكيل الفرق",
                 defaults={
-                    "fk_student_id": users["student_tariq"].id,
-                    "name": "طارق محمد علي",
-                    "university": "جامعة المستقبل للتكنولوجيا والعلوم",
+                    "fk_student": stu_of("student_tariq"),
+                    "name": "طارق محمد السقاف",
+                    "university": university.name_ar,
                     "track": "مسار الذكاء الاصطناعي",
                     "message": "هل يمكن إضافة طالب من قسم علوم الحاسوب مع طالب من قسم تقنية المعلومات في فريق واحد؟",
                     "status": "replied",
@@ -1125,7 +1156,7 @@ class Command(BaseCommand):
                 (users["supervisor"].id, "REVIEW_PROPOSAL_V1", "ProposalVersion", str(pv1.id), {}, {"score": 68, "decision": "CHANGES_REQUESTED"}, "مراجعة الإصدار 1 وطلب تعديل"),
                 (users["supervisor"].id, "REVIEW_PROPOSAL_V2", "ProposalVersion", str(pv2.id), {}, {"score": 94, "decision": "APPROVED"}, "مراجعة الإصدار 2 والموافقة"),
                 (users["coordinator"].id, "PUBLISH_PROJECT", "SuggestedProject", str(projects["PRJ-2026-001"].id), {"is_published": False}, {"is_published": True}, "نشر المشروع في بنك المشاريع"),
-                (users["coordinator"].id, "UPDATE_SETTINGS", "SystemSetting", "CURRENT_ACADEMIC_YEAR", {}, {"year": "2026/2027"}, "تحديث السنة الأكاديمية"),
+                (users["coordinator"].id, "UPDATE_SETTINGS", "SystemSetting", "CURRENT_ACADEMIC_YEAR", {}, {"year": ay_2026.year_m}, "تحديث السنة الأكاديمية"),
             ]
             for uid, act, etype, eid, old_v, new_v, rsn in audit_events:
                 AuditLog.objects.get_or_create(
@@ -1145,10 +1176,9 @@ class Command(BaseCommand):
             # ─────────────────────────────────────────────────────────────
             # 13. بيانات Wave 3 (P2): المناقشات، الدرجات، الاجتماعات، الدعوات، الإشعارات
             # ─────────────────────────────────────────────────────────────
-            # 13.1 دعوة فريق (Team 3 قيد التشكيل يدعو student_yasser)
             TeamInvitation.objects.update_or_create(
                 fk_team=team3,
-                fk_invited_student_id=users["student_yasser"].id,
+                fk_invited_student=stu_of("student_yasser"),
                 status=InvitationStatusChoices.PENDING,
                 defaults={
                     "fk_invited_by": users["student_hind"],
@@ -1157,7 +1187,6 @@ class Command(BaseCommand):
             )
             stats['TeamInvitation'] = TeamInvitation.objects.count()
 
-            # 13.2 لجنة وجلسة المناقشة للفريق 1 (مع احترام قاعدة منع تضارب المصالح: supervisor ليس رئيساً للجنة)
             committee1, _ = DefenseCommittee.objects.update_or_create(
                 fk_team=team1,
                 is_deleted=False,
@@ -1171,13 +1200,13 @@ class Command(BaseCommand):
             )
             DefenseCommitteeMember.objects.update_or_create(
                 fk_committee=committee1,
-                fk_employee_id=users["chair"].id,
+                fk_employee=emp_of("chair"),
                 is_deleted=False,
                 defaults={"role": DefenseRoleChoices.CHAIR, "notes": "رئيس اللجنة"},
             )
             DefenseCommitteeMember.objects.update_or_create(
                 fk_committee=committee1,
-                fk_employee_id=users["supervisor_salem"].id,
+                fk_employee=emp_of("supervisor_salem"),
                 is_deleted=False,
                 defaults={"role": DefenseRoleChoices.INTERNAL_EXAMINER, "notes": "ممتحن داخلي متخصص بالذكاء الاصطناعي"},
             )
@@ -1186,7 +1215,7 @@ class Command(BaseCommand):
                 external_name="أ.د. عبدالكريم المنصور",
                 is_deleted=False,
                 defaults={
-                    "fk_employee_id": None,
+                    "fk_employee": None,
                     "external_affiliation": "جامعة العلوم التطبيقية - كلية الهندسة",
                     "role": DefenseRoleChoices.EXTERNAL_EXAMINER,
                     "notes": "ممتحن خارجي",
@@ -1211,7 +1240,6 @@ class Command(BaseCommand):
             stats['DefenseCommitteeMember'] = DefenseCommitteeMember.objects.count()
             stats['DefenseSession'] = DefenseSession.objects.count()
 
-            # 13.3 مخطط الدرجات وسجل درجات الفريق والدرجات الفردية
             scheme_default, _ = GradeScheme.objects.update_or_create(
                 name_ar="المخطط القياسي لتقييم مشاريع التخرج",
                 defaults={
@@ -1249,7 +1277,7 @@ class Command(BaseCommand):
                     fk_team_member=member_obj,
                     is_deleted=False,
                     defaults={
-                        "fk_student_id": member_obj.fk_student_id,
+                        "fk_student": member_obj.fk_student,
                         "supervisor_score": Decimal("92.00"),
                         "midterm_score": Decimal("88.00"),
                         "defense_score": Decimal("94.00"),
@@ -1263,14 +1291,13 @@ class Command(BaseCommand):
             stats['TeamGradeRecord'] = TeamGradeRecord.objects.count()
             stats['StudentIndividualGrade'] = StudentIndividualGrade.objects.count()
 
-            # 13.4 اجتماعات الإشراف الدوري وحضور الطلاب
             mtg1, _ = SupervisionMeeting.objects.update_or_create(
                 fk_team=team1,
                 meeting_number=1,
                 is_deleted=False,
                 defaults={
                     "fk_branch": college,
-                    "fk_supervisor_employee_id": users["supervisor"].id,
+                    "fk_supervisor_employee": emp_of("supervisor"),
                     "meeting_date": date.today() - timedelta(days=10),
                     "topic": "مراجعة وثيقة المتطلبات SRS وبنية نموذج الذكاء الاصطناعي",
                     "minutes": "تمت مراجعة معمارية النظام وخط أنابيب تجهيز صور الأشعة وتحديد مؤشرات الدقة المستهدفة.",
@@ -1290,7 +1317,7 @@ class Command(BaseCommand):
                     fk_team_member=member_obj,
                     is_deleted=False,
                     defaults={
-                        "fk_student_id": member_obj.fk_student_id,
+                        "fk_student": member_obj.fk_student,
                         "status": att_status,
                         "note": att_note,
                     },

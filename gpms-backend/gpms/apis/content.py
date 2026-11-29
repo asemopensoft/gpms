@@ -14,7 +14,7 @@ from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationExcept
 from .base import GPMSScopedMVS
 from gpms.choices import GPMSRoleChoices
 from gpms.permissions import GPMSAccessControl
-from gpms.services import SettingsService, AuditService, UMSIntegrationBridge
+from gpms.services import SettingsService, AuditService, UMSDataService
 from gpms.models import (
     FAQCategory,
     FAQ,
@@ -235,7 +235,7 @@ class ContactInquiryMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             q = Q(email__iexact=user.email) if getattr(user, 'email', None) else Q(pk__in=[])
             if s_dto:
                 q |= Q(fk_student_id=s_dto.student_id)
@@ -246,15 +246,18 @@ class ContactInquiryMVS(GPMSScopedMVS):
             allowed_branches = GPMSAccessControl.get_user_branch_ids(user)
             if not allowed_branches:
                 return qs.none()
-            from OpenSoftCoreV41.usermanager.models.User import User
             from OpenSoftCoreV41.common.models.Branch import Organization
-            branch_student_ids = list(
-                User.objects.filter(fk_organization_id__in=allowed_branches).values_list('id', flat=True)
-            )
             org_names = list(
                 Organization.objects.filter(id__in=allowed_branches).values_list('name_ar', flat=True)
             )
-            q = Q(fk_student_id__in=branch_student_ids)
+            q = (
+                Q(
+                    fk_student__student_batch__is_current=True,
+                    fk_student__student_batch__is_deleted=False,
+                    fk_student__student_batch__fk_branch_id__in=allowed_branches,
+                )
+                | Q(fk_student__fk_user__fk_organization_id__in=allowed_branches)
+            )
             for oname in org_names:
                 if oname:
                     q |= Q(university__icontains=oname)
@@ -267,7 +270,7 @@ class ContactInquiryMVS(GPMSScopedMVS):
         extra = {}
         if user and getattr(user, 'is_authenticated', False):
             if GPMSAccessControl.is_student_user(user):
-                s_dto = UMSIntegrationBridge.get_student_by_user(user)
+                s_dto = UMSDataService.get_student_by_user(user)
                 if s_dto:
                     extra['fk_student_id'] = s_dto.student_id
                     if not (serializer.validated_data.get('name') or '').strip():
@@ -277,7 +280,7 @@ class ContactInquiryMVS(GPMSScopedMVS):
             if not (serializer.validated_data.get('email') or '').strip() and getattr(user, 'email', ''):
                 extra['email'] = user.email
             if not (serializer.validated_data.get('name') or '').strip() and 'name' not in extra:
-                extra['name'] = UMSIntegrationBridge.format_user_name(user) or user.username
+                extra['name'] = UMSDataService.format_user_name(user) or user.username
 
         instance = serializer.save(**extra)
         AuditService.log(

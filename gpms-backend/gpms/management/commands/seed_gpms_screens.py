@@ -268,6 +268,7 @@ class Command(BaseCommand):
                                 is_active=True,
                             )
                         groups_synced += 1
+                        desired_sp_ids = set()
                         for route, ops in (g_cfg.get('perms') or {}).items():
                             scr = route_to_screen.get(route)
                             if not scr:
@@ -279,12 +280,21 @@ class Command(BaseCommand):
                                         fk_screen=scr, operation_type=int(op)
                                     )
                                     sp_cache[(route, int(op))] = sp
+                                desired_sp_ids.add(sp.id)
                                 _, was_created = GroupScreenPermission.objects.get_or_create(
                                     group_id=grp.id,
                                     fk_screen_permission=sp,
                                 )
                                 if was_created:
                                     gsp_created += 1
+
+                        # إزالة أي صلاحيات GPMS قديمة/مخالفة للمصفوفة لهذه المجموعة (على شاشات GPMS System فقط)
+                        GroupScreenPermission.objects.filter(
+                            group_id=grp.id,
+                            fk_screen_permission__fk_screen__fk_default_system=system,
+                        ).exclude(
+                            fk_screen_permission_id__in=desired_sp_ids
+                        ).delete()
 
         self.stdout.write(
             self.style.SUCCESS(

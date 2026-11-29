@@ -18,7 +18,7 @@ from gpms.serializers import (
     DefenseCommitteeMemberSerializer,
     DefenseSessionSerializer,
 )
-from gpms.services import DefenseService, UMSIntegrationBridge
+from gpms.services import DefenseService, UMSDataService
 
 
 def _parse_date(val, label='التاريخ'):
@@ -63,7 +63,7 @@ class DefenseCommitteeMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -72,7 +72,7 @@ class DefenseCommitteeMVS(GPMSScopedMVS):
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(
@@ -191,7 +191,7 @@ class DefenseSessionMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -200,7 +200,7 @@ class DefenseSessionMVS(GPMSScopedMVS):
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(

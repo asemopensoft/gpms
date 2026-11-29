@@ -32,7 +32,7 @@ from gpms.choices import (
     PublicationStatusChoices,
     ExecutedProjectStatusChoices,
 )
-from gpms.services import ProjectService, EligibilityService, UMSIntegrationBridge
+from gpms.services import ProjectService, EligibilityService, UMSDataService
 
 
 def _is_student_user(user) -> bool:
@@ -68,7 +68,7 @@ class SuggestedProjectMVS(GPMSScopedMVS):
                 is_published=True,
             )
             # إذا كان طالباً مسجلاً، فلتر المشاريع المتاحة لجامعته وتخصصه ومستواه عند الطلب
-            student_dto = UMSIntegrationBridge.get_student_by_user(user)
+            student_dto = UMSDataService.get_student_by_user(user)
             if student_dto and self.request.query_params.get('eligible_only') in ('1', 'true', 'True'):
                 qs = self._filter_for_student_eligibility(qs, student_dto)
             return qs
@@ -353,7 +353,10 @@ EXECUTED_PROJECT_EDITOR_ROLES = [
 class ExecutedProjectMVS(GPMSScopedMVS):
     queryset = ExecutedProject.objects.filter(
         is_deleted=False
-    ).select_related('fk_branch', 'fk_suggested_project', 'fk_proposal', 'fk_team')
+    ).select_related(
+        'fk_branch', 'fk_suggested_project', 'fk_proposal', 'fk_team',
+        'fk_academic_year', 'fk_section', 'fk_supervisor_employee',
+    )
     serializer_class = ExecutedProjectSerializer
     branch_lookup_field = 'fk_branch_id'
 

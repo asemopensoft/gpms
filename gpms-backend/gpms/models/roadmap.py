@@ -1,6 +1,6 @@
 """
 gpms/models/roadmap.py
-الخارطة السنوية، تتبع تقدم الفرق، والخدمات المشتركة
+الخارطة السنوية، تتبع تقدم الفرق، والخدمات المشتركة — مرتبطة مباشرة بجداول نظام الجامعات (UMS)
 """
 from django.db import models
 from django.utils.translation import gettext_lazy as _
@@ -66,8 +66,11 @@ class YearlyRoadmap(SoftDeleteModel, ExIdModel):
         RoadmapTemplate, on_delete=models.PROTECT,
         related_name='yearly_roadmaps', verbose_name=_("القالب")
     )
-    fk_academic_year_id = models.IntegerField(
-        verbose_name=_("معرف السنة الأكاديمية")
+    fk_academic_year = models.ForeignKey(
+        'system_management.AcademicYear',
+        on_delete=models.PROTECT,
+        related_name='gpms_yearly_roadmaps',
+        verbose_name=_("السنة الأكاديمية")
     )
     fk_branch = models.ForeignKey(
         'common.Organization',
@@ -87,7 +90,7 @@ class YearlyRoadmap(SoftDeleteModel, ExIdModel):
         verbose_name_plural = _("الخطط السنوية")
         constraints = [
             UniqueConstraint(
-                fields=['fk_template', 'fk_academic_year_id', 'fk_branch'],
+                fields=['fk_template', 'fk_academic_year', 'fk_branch'],
                 condition=Q(is_deleted=False),
                 name='unique_yearly_roadmap_active'
             )
@@ -124,7 +127,7 @@ class YearlyRoadmapPhase(SoftDeleteModel, ExIdModel):
 
 
 class TeamProgressUpdate(SoftDeleteModel, ExIdModel):
-    """تحديث تقدم الفريق على مراحل الخارطة السنوية (WF25 / GPMS_v9_Model_Change_Spec)"""
+    """تحديث تقدم الفريق على مراحل الخارطة السنوية"""
     fk_team = models.ForeignKey(
         'gpms.ProjectTeam', on_delete=models.CASCADE,
         related_name='progress_updates', verbose_name=_("الفريق")
@@ -133,8 +136,11 @@ class TeamProgressUpdate(SoftDeleteModel, ExIdModel):
         YearlyRoadmapPhase, on_delete=models.PROTECT,
         related_name='team_updates', verbose_name=_("مرحلة الخطة السنوية")
     )
-    fk_submitted_by_student_id = models.IntegerField(
-        verbose_name=_("معرف الطالب المرسل")
+    fk_submitted_by_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_progress_updates',
+        verbose_name=_("الطالب المرسل")
     )
     progress_percent = models.PositiveSmallIntegerField(
         default=0,
@@ -164,9 +170,12 @@ class TeamProgressUpdate(SoftDeleteModel, ExIdModel):
         verbose_name=_("حالة مراجعة التقدم")
     )
     supervisor_feedback = models.TextField(blank=True, default='', verbose_name=_("ملاحظات المشرف"))
-    fk_reviewed_by_employee_id = models.IntegerField(
+    fk_reviewed_by_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف المشرف المراجع")
+        related_name='gpms_reviewed_progress_updates',
+        verbose_name=_("المشرف المراجع")
     )
     reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name=_("وقت المراجعة"))
 

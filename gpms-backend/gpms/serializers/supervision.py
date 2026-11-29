@@ -2,7 +2,7 @@
 from rest_framework import serializers
 from .base import GPMSBaseSerializer
 from gpms.models import SupervisionMeeting, MeetingAttendance
-from gpms.services import UMSIntegrationBridge
+from gpms.services import UMSDataService
 
 
 class MeetingAttendanceSerializer(GPMSBaseSerializer):
@@ -15,15 +15,16 @@ class MeetingAttendanceSerializer(GPMSBaseSerializer):
         fields = '__all__'
         extra_kwargs = {
             'fk_meeting': {'required': False},
-            'fk_student_id': {'required': False},
+            'fk_student': {'required': False},
         }
 
     def get_student_name(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(obj.fk_student_id)
-        return dto.full_name_ar if dto else f"طالب #{obj.fk_student_id}"
+        if obj.fk_student_id and getattr(obj, 'fk_student', None):
+            return obj.fk_student.full_name_ar
+        return f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(obj.fk_student_id)
+        dto = UMSDataService.get_student_by_id(obj.fk_student_id)
         return dto.academic_no if dto else str(obj.fk_student_id)
 
 
@@ -46,7 +47,7 @@ class SupervisionMeetingSerializer(GPMSBaseSerializer):
         read_only_fields = ['fk_created_by']
         extra_kwargs = {
             'fk_branch': {'required': False},
-            'fk_supervisor_employee_id': {'required': False},
+            'fk_supervisor_employee': {'required': False},
             'meeting_number': {'required': False},
         }
 
@@ -62,12 +63,11 @@ class SupervisionMeetingSerializer(GPMSBaseSerializer):
         return ''
 
     def get_supervisor_name(self, obj):
-        if obj.fk_supervisor_employee_id:
-            dto = UMSIntegrationBridge.get_employee_by_id(obj.fk_supervisor_employee_id)
-            return dto.full_name_ar if dto else f"مشرف #{obj.fk_supervisor_employee_id}"
+        if obj.fk_supervisor_employee_id and getattr(obj, 'fk_supervisor_employee', None):
+            return obj.fk_supervisor_employee.name_ar
         return ''
 
     def get_created_by_name(self, obj):
         if obj.fk_created_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_created_by)
+            return UMSDataService.format_user_name(obj.fk_created_by)
         return ''

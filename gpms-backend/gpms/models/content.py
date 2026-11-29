@@ -178,7 +178,13 @@ class SystemSetting(SoftDeleteModel, ExIdModel):
 
 class ContactInquiry(SoftDeleteModel, ExIdModel):
     """استفسار/تواصل من مستخدم أو زائر"""
-    fk_student_id = models.IntegerField(null=True, blank=True, verbose_name=_("معرف الطالب"))
+    fk_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='gpms_inquiries',
+        verbose_name=_("الطالب")
+    )
     name = models.CharField(max_length=150, verbose_name=_("اسم صاحب الاستفسار"))
     email = models.EmailField(verbose_name=_("البريد الإلكتروني"))
     university = models.CharField(max_length=200, blank=True, default='', verbose_name=_("اسم الجامعة"))

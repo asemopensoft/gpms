@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 def _build_dev_choices_registry():
     registry = {}
     choice_modules = [
+        'gpms.choices',
         'system_management.choices.choices',
         'OpenSoftCoreV41.screens.choices',
         'employee_affairs.choices.choices',
@@ -54,7 +55,7 @@ class DevUMSChoicesAPIView(APIView):
     def get(self, request, choices):
         cls = _DEV_CHOICES_REGISTRY.get(choices)
         if cls is None:
-            return ResponseHandler.bad_request(message=f'Unknown choices enum: {choices}')
+            return ResponseHandler.not_found(message=f'Unknown choices enum: {choices}')
         data_list = [
             {'id': choice.value if hasattr(choice, 'value') else choice, 'name': str(choice.label), 'key': choice.name}
             for choice in cls

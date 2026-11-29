@@ -67,7 +67,7 @@ class OutputTypeMVS(_ClassificationBaseMVS):
     serializer_class = OutputTypeSerializer
 
 class ProjectTrackMVS(_ClassificationBaseMVS):
-    queryset = ProjectTrack.objects.filter(is_deleted=False).order_by('id')
+    queryset = ProjectTrack.objects.filter(is_deleted=False).select_related('fk_ums_specialization').order_by('id')
     serializer_class = ProjectTrackSerializer
 
     @action(detail=True, methods=['get'], url_path='specializations')

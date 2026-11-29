@@ -83,26 +83,22 @@ class NotificationService:
         if not student_id:
             return None
         try:
-            from .ums_bridge import UMSIntegrationBridge
-            dto = UMSIntegrationBridge.get_student_by_id(int(student_id))
-            if dto and dto.user_id:
-                return int(dto.user_id)
+            from student_affairs.models.Student import Student
+            uid = Student.objects.filter(id=int(student_id), is_deleted=False).values_list('fk_user_id', flat=True).first()
+            return int(uid) if uid else None
         except Exception:
-            pass
-        return None
+            return None
 
     @classmethod
     def get_employee_user_id(cls, employee_id: Optional[int]) -> Optional[int]:
         if not employee_id:
             return None
         try:
-            from .ums_bridge import UMSIntegrationBridge
-            dto = UMSIntegrationBridge.get_employee_by_id(int(employee_id))
-            if dto and dto.user_id:
-                return int(dto.user_id)
+            from employee_affairs.models.Employee import Employee
+            uid = Employee.objects.filter(id=int(employee_id), is_deleted=False).values_list('fk_user_id', flat=True).first()
+            return int(uid) if uid else None
         except Exception:
-            pass
-        return None
+            return None
 
     @classmethod
     def get_team_member_user_ids(cls, team, include_completed: bool = False) -> List[int]:
@@ -112,15 +108,15 @@ class NotificationService:
             statuses = [MemberStatusChoices.ACTIVE]
             if include_completed:
                 statuses.append(MemberStatusChoices.COMPLETED)
-            student_ids = list(
-                team.members.filter(
+            return [
+                int(uid)
+                for uid in team.members.filter(
                     status__in=statuses,
                     is_deleted=False,
-                ).values_list('fk_student_id', flat=True)
-            )
-            from .ums_bridge import UMSIntegrationBridge
-            s_map = UMSIntegrationBridge.get_students_map(student_ids)
-            return [int(dto.user_id) for dto in s_map.values() if dto and dto.user_id]
+                    fk_student__fk_user_id__isnull=False,
+                ).values_list('fk_student__fk_user_id', flat=True)
+                if uid
+            ]
         except Exception:
             return []
 

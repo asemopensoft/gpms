@@ -75,30 +75,7 @@ class Command(BaseCommand):
         from employee_affairs.models.SysType import SysType
         from employee_affairs.choices.choices import EmployeeStatusChoice, SysTypeForChoice
 
-        from gpms.models import (
-            DefenseCommittee,
-            DefenseCommitteeMember,
-            DefenseSession,
-            ExecutedProject,
-            GPMSNotification,
-            GradeScheme,
-            MeetingAttendance,
-            ProjectTeam,
-            ProjectTrackSpecialization,
-            StudentIndividualGrade,
-            StudentSuggestion,
-            SuggestedProject,
-            SuggestedProjectSpecialization,
-            SuggestedProjectUniversity,
-            SupervisionMeeting,
-            SystemSetting,
-            TeamGradeRecord,
-            TeamInvitation,
-            TeamJoinRequest,
-            TeamMember,
-            TeamWithdrawalRequest,
-            YearlyRoadmap,
-        )
+        from gpms.models import SystemSetting
 
         self.stdout.write(self.style.NOTICE('═' * 68))
         self.stdout.write(self.style.NOTICE('🏛️  بدء تهيئة بيانات نظام الجامعات (UMS) الحقيقية وربطها مع GPMS...'))
@@ -455,12 +432,12 @@ class Command(BaseCommand):
             )
 
             user_type_model = User._meta.get_field('fk_user_type').related_model
-            ut_student = user_type_model.objects.filter(id=2).first()
-            ut_employee = user_type_model.objects.filter(id=3).first()
-            ut_teacher = user_type_model.objects.filter(id=5).first()
+            ut_student, _ = user_type_model.objects.get_or_create(id=2, defaults={'name_ar': 'طالب', 'name_en': 'student', 'is_active': True})
+            ut_employee, _ = user_type_model.objects.get_or_create(id=3, defaults={'name_ar': 'موظف', 'name_en': 'employee', 'is_active': True})
+            ut_teacher, _ = user_type_model.objects.get_or_create(id=5, defaults={'name_ar': 'مدرس', 'name_en': 'teacher', 'is_active': True})
             CustomGroup = User._meta.get_field('groups').related_model
 
-            def ensure_extra_user(username, email, fname, lname, utype, org, group_name_en):
+            def ensure_user(username, email, fname, lname, utype, org, group_name_en, is_staff=False, is_super=False, is_mgr=False):
                 u, _ = User.objects.update_or_create(
                     username=username,
                     defaults={
@@ -472,9 +449,9 @@ class Command(BaseCommand):
                         'fk_user_type': utype,
                         'is_active': True,
                         'is_approved': True,
-                        'is_staff': False,
-                        'is_superuser': False,
-                        'is_manager': False,
+                        'is_staff': is_staff,
+                        'is_superuser': is_super,
+                        'is_manager': is_mgr,
                     },
                 )
                 grp = CustomGroup.objects.filter(name_en=group_name_en, is_deleted=False).first()
@@ -482,12 +459,28 @@ class Command(BaseCommand):
                     u.groups.add(grp)
                 return u
 
-            # مستخدمون إضافيون واقعيون للاختبار الحي عبر الكليات والمستويات والحالات
-            ensure_extra_user('dr_mansour', 'dr.mansour@dsu.edu', 'د. منصور', 'الحداد', ut_teacher, college_cs_org, 'GPMS Supervisors')
-            ensure_extra_user('dr_eng', 'dr.eng@dsu.edu', 'د. عبدالله', 'الشرعبي', ut_teacher, college_eng_org, 'GPMS Supervisors')
-            ensure_extra_user('student_level1', 'ahmed.l1@dsu.edu', 'أحمد', 'الصغير (مستوى أول)', ut_student, college_cs_org, 'GPMS Students')
-            ensure_extra_user('student_withdrawn', 'majed.w@dsu.edu', 'ماجد', 'الموقوف (موقف قيد)', ut_student, college_cs_org, 'GPMS Students')
-            ensure_extra_user('student_eng', 'rashid.eng@dsu.edu', 'راشد', 'الهندسي (مستوى خامس)', ut_student, college_eng_org, 'GPMS Students')
+            # ضمان وجود جميع المستخدمين الأساسيين والإضافيين في UMS قبل إنشاء سجلات الموظفين والطلاب
+            ensure_user('admin', 'admin@gpms.edu', 'م. سلطان', 'الحربي (مدير النظام العام)', ut_employee, university, 'GPMS Administrators', True, True, True)
+            ensure_user('coordinator', 'coordinator@gpms.edu', 'د. أحمد', 'العماري (منسق المشاريع المركزي)', ut_employee, university, 'GPMS Administrators', True, True, True)
+            ensure_user('data_entry', 'entry@gpms.edu', 'أ. ماجد', 'السعيد (مدخل بيانات المشاريع)', ut_employee, college_cs_org, 'GPMS Data Entry')
+            ensure_user('uni_admin', 'uni.admin@gpms.edu', 'د. نبيل', 'الكبسي (مسؤول الجامعة)', ut_employee, college_cs_org, 'GPMS University Admins')
+            ensure_user('chair', 'chair.cs@gpms.edu', 'د. فاطمة', 'الزهراء (رئيس القسم)', ut_employee, college_cs_org, 'GPMS Department Heads')
+            ensure_user('supervisor', 'dr.khalid@gpms.edu', 'د. خالد', 'منصور (مشرف أكاديمي)', ut_teacher, college_cs_org, 'GPMS Supervisors')
+            ensure_user('supervisor_salem', 'dr.salem@gpms.edu', 'د. سالم', 'القاضي (مشرف ذكاء اصطناعي)', ut_teacher, college_cs_org, 'GPMS Supervisors')
+            ensure_user('dr_mansour', 'dr.mansour@dsu.edu', 'د. منصور', 'الحداد', ut_teacher, college_cs_org, 'GPMS Supervisors')
+            ensure_user('dr_eng', 'dr.eng@dsu.edu', 'د. عبدالله', 'الشرعبي', ut_teacher, college_eng_org, 'GPMS Supervisors')
+
+            ensure_user('student_lead', 'ali.lead@gpms.edu', 'علي', 'صالح (ممثل الفريق الأول)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_omar', 'omar.member@gpms.edu', 'عمر', 'سالم (عضو الفريق الأول)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_sara', 'sara.member@gpms.edu', 'سارة', 'أحمد (عضو الفريق الأول)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_tariq', 'tariq.student@gpms.edu', 'طارق', 'محمد (ممثل الفريق الثاني)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_noor', 'noor.student@gpms.edu', 'نور', 'الهدى (عضو الفريق الثاني)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_faisal', 'faisal.student@gpms.edu', 'فيصل', 'العمري (عضو الفريق الثاني)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_hind', 'hind.student@gpms.edu', 'هند', 'مصطفى (ممثلة الفريق الثالث)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_yasser', 'yasser.student@gpms.edu', 'ياسر', 'عبدالله (طالب مؤهل متاح للانضمام)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_level1', 'ahmed.l1@dsu.edu', 'أحمد', 'الصغير (مستوى أول)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_withdrawn', 'majed.w@dsu.edu', 'ماجد', 'الموقوف (موقف قيد)', ut_student, college_cs_org, 'GPMS Students')
+            ensure_user('student_eng', 'rashid.eng@dsu.edu', 'راشد', 'الهندسي (مستوى خامس)', ut_student, college_eng_org, 'GPMS Students')
 
             employees_spec = [
                 ('admin', 'م. سلطان الحربي', 'Eng. Sultan Al-Harbi', dept_admin, jt_admin, rt_staff),
@@ -616,13 +609,8 @@ class Command(BaseCommand):
                 user_id_to_sb_id[u.id] = sb.id
 
             # ─────────────────────────────────────────────────────────────
-            # 8. إعادة ربط جميع سجلات GPMS بالمعرّفات الحقيقية من UMS
+            # 8. تحديث إعدادات السنة الأكاديمية الحالية في GPMS لتشير إلى AcademicYear الحقيقي
             # ─────────────────────────────────────────────────────────────
-            old_sec_map = {101: sec_cs.id, 102: sec_se.id, 103: sec_cyb.id}
-            old_spec_map = {101: spec_cs.id, 102: spec_ai.id, 103: spec_se.id, 104: spec_cyb.id}
-            old_year_map = {2024: ay_2024.id, 2025: ay_2025.id, 2026: ay_2026.id}
-
-            # تحديث إعدادات السنة الأكاديمية وإزالة أي Registry ثابت قديم
             SystemSetting.objects.filter(key='UMS_INTEGRATION_REGISTRY').delete()
             SystemSetting.objects.update_or_create(
                 key='CURRENT_ACADEMIC_YEAR_ID',
@@ -637,149 +625,6 @@ class Command(BaseCommand):
                     'description': 'السنة الأكاديمية الحالية من UMS',
                     'is_deleted': False,
                 },
-            )
-
-            # SuggestedProjectSpecialization
-            for sps in SuggestedProjectSpecialization.objects.filter(is_deleted=False):
-                if sps.fk_specialization_id in old_spec_map:
-                    new_id = old_spec_map[sps.fk_specialization_id]
-                    if not SuggestedProjectSpecialization.objects.filter(
-                        fk_project=sps.fk_project, fk_specialization_id=new_id, is_deleted=False
-                    ).exists():
-                        sps.fk_specialization_id = new_id
-                        sps.save(update_fields=['fk_specialization_id'])
-                    else:
-                        sps.delete()
-
-            # ProjectTrackSpecialization
-            spec_obj_by_id = {sp.id: sp for sp in (spec_cs, spec_ai, spec_se, spec_cyb, spec_ece)}
-            for pts in ProjectTrackSpecialization.objects.all():
-                if pts.fk_ums_specialization_id in old_spec_map:
-                    new_id = old_spec_map[pts.fk_ums_specialization_id]
-                    pts.fk_ums_specialization_id = new_id
-                    pts.specialization_name_ar = spec_obj_by_id[new_id].name_ar
-                    pts.save(update_fields=['fk_ums_specialization_id', 'specialization_name_ar'])
-
-            # ProjectTeam + توحيد fk_branch لجميع سجلات GPMS التجريبية إلى كلية الحاسوب الحقيقية في UMS
-            # حارس التكرار الآمن (Idempotency Sentinel): يمنع إعادة تحويل employee_id/student_id مرتين عند تكرار التشغيل
-            already_remapped = SystemSetting.objects.filter(
-                key='_UMS_LOCAL_DEMO_REMAPPED_V1', is_deleted=False
-            ).exists()
-            valid_ums_org_ids = {university.id, college_cs_org.id, college_eng_org.id}
-            for team in ProjectTeam.objects.filter(is_deleted=False):
-                changed = []
-                if team.fk_branch_id not in valid_ums_org_ids:
-                    team.fk_branch = college_cs_org
-                    changed.append('fk_branch')
-                if team.fk_section_id in old_sec_map:
-                    team.fk_section_id = old_sec_map[team.fk_section_id]
-                    changed.append('fk_section_id')
-                if team.fk_academic_year_id in old_year_map:
-                    team.fk_academic_year_id = old_year_map[team.fk_academic_year_id]
-                    changed.append('fk_academic_year_id')
-                if not already_remapped and team.fk_supervisor_employee_id in user_id_to_emp_id:
-                    team.fk_supervisor_employee_id = user_id_to_emp_id[team.fk_supervisor_employee_id]
-                    changed.append('fk_supervisor_employee_id')
-                if changed:
-                    team.save(update_fields=changed)
-
-            # توحيد fk_branch للكيانات التابعة للفرق والمناقشات والدرجات والمشاريع
-            for model_cls, field_name in [
-                (DefenseCommittee, 'fk_branch'),
-                (DefenseSession, 'fk_branch'),
-                (GradeScheme, 'fk_branch'),
-                (TeamGradeRecord, 'fk_branch'),
-                (SupervisionMeeting, 'fk_branch'),
-                (GPMSNotification, 'fk_branch'),
-                (SuggestedProject, 'fk_created_by_org'),
-            ]:
-                for obj in model_cls.objects.filter(is_deleted=False):
-                    cur_id = getattr(obj, f'{field_name}_id', None)
-                    if cur_id and cur_id not in valid_ums_org_ids:
-                        setattr(obj, field_name, college_cs_org)
-                        obj.save(update_fields=[field_name])
-
-            for spu in SuggestedProjectUniversity.objects.filter(is_deleted=False):
-                if spu.fk_branch_id not in valid_ums_org_ids:
-                    if not SuggestedProjectUniversity.objects.filter(
-                        fk_project=spu.fk_project, fk_branch=college_cs_org, is_deleted=False
-                    ).exists():
-                        spu.fk_branch = college_cs_org
-                        spu.save(update_fields=['fk_branch'])
-                    else:
-                        spu.delete()
-
-            # TeamMember / Requests / Invitations / Grades / Attendance / Suggestions
-            def remap_student_record(qs, has_batch=True, has_spec=False):
-                for obj in qs:
-                    changed = []
-                    old_sid = getattr(obj, 'fk_student_id', None)
-                    if old_sid in user_id_to_stu_id:
-                        obj.fk_student_id = user_id_to_stu_id[old_sid]
-                        changed.append('fk_student_id')
-                        if has_batch and hasattr(obj, 'fk_student_batch_id'):
-                            obj.fk_student_batch_id = user_id_to_sb_id[old_sid]
-                            changed.append('fk_student_batch_id')
-                    if has_spec and getattr(obj, 'fk_specialization_id', None) in old_spec_map:
-                        obj.fk_specialization_id = old_spec_map[obj.fk_specialization_id]
-                        changed.append('fk_specialization_id')
-                    if changed:
-                        obj.save(update_fields=changed)
-
-            if not already_remapped:
-                remap_student_record(TeamMember.objects.filter(is_deleted=False), has_batch=True)
-                remap_student_record(TeamJoinRequest.objects.filter(is_deleted=False), has_batch=True)
-                remap_student_record(TeamWithdrawalRequest.objects.filter(is_deleted=False), has_batch=False)
-                remap_student_record(TeamInvitation.objects.filter(is_deleted=False), has_batch=False)
-                remap_student_record(StudentSuggestion.objects.filter(is_deleted=False), has_batch=True, has_spec=True)
-                remap_student_record(StudentIndividualGrade.objects.filter(is_deleted=False), has_batch=False)
-                remap_student_record(MeetingAttendance.objects.filter(is_deleted=False), has_batch=False)
-
-            # ExecutedProject
-            for ep in ExecutedProject.objects.filter(is_deleted=False):
-                changed = []
-                if ep.fk_branch_id not in valid_ums_org_ids:
-                    ep.fk_branch = college_cs_org
-                    changed.append('fk_branch')
-                if ep.fk_section_id in old_sec_map:
-                    ep.fk_section_id = old_sec_map[ep.fk_section_id]
-                    changed.append('fk_section_id')
-                if ep.fk_academic_year_id in old_year_map:
-                    ep.fk_academic_year_id = old_year_map[ep.fk_academic_year_id]
-                    changed.append('fk_academic_year_id')
-                if not already_remapped and ep.fk_supervisor_employee_id in user_id_to_emp_id:
-                    ep.fk_supervisor_employee_id = user_id_to_emp_id[ep.fk_supervisor_employee_id]
-                    changed.append('fk_supervisor_employee_id')
-                if changed:
-                    ep.save(update_fields=changed)
-
-            # YearlyRoadmap
-            for rm in YearlyRoadmap.objects.filter(is_deleted=False):
-                changed = []
-                if rm.fk_branch_id and rm.fk_branch_id not in valid_ums_org_ids:
-                    rm.fk_branch = college_cs_org
-                    changed.append('fk_branch')
-                if rm.fk_academic_year_id in old_year_map:
-                    rm.fk_academic_year_id = old_year_map[rm.fk_academic_year_id]
-                    changed.append('fk_academic_year_id')
-                if changed:
-                    rm.save(update_fields=changed)
-
-            # DefenseCommitteeMember & SupervisionMeeting
-            if not already_remapped:
-                for dcm in DefenseCommitteeMember.objects.filter(is_deleted=False):
-                    if dcm.fk_employee_id in user_id_to_emp_id:
-                        dcm.fk_employee_id = user_id_to_emp_id[dcm.fk_employee_id]
-                        dcm.save(update_fields=['fk_employee_id'])
-                for mtg in SupervisionMeeting.objects.filter(is_deleted=False):
-                    if mtg.fk_supervisor_employee_id in user_id_to_emp_id:
-                        mtg.fk_supervisor_employee_id = user_id_to_emp_id[mtg.fk_supervisor_employee_id]
-                        mtg.save(update_fields=['fk_supervisor_employee_id'])
-
-            SystemSetting.objects.update_or_create(
-                key='_UMS_LOCAL_DEMO_REMAPPED_V1',
-                fk_branch=None,
-                defaults={'value': True, 'description': 'حارس منع تكرار تحويل معرّفات UMS المحلية', 'is_deleted': False},
             )
 
         # ─────────────────────────────────────────────────────────────────
@@ -805,14 +650,25 @@ class Command(BaseCommand):
 
     def _seed_supporting_ums_screens(self, System, CompanySystem, Screen, ScreenPermission, UserTypeScreens, orgs):
         """تفعيل الشاشات الأساسية للأنظمة التي يتكامل معها GPMS حتى تعمل حياً داخل UMS."""
-        # ربط المؤسسات بجميع أنظمة UMS
-        for sys_obj in System.objects.using('screen').filter(is_deleted=False):
-            for org in orgs:
-                CompanySystem.objects.using('screen').get_or_create(
+        # ربط المؤسسات بجميع أنظمة UMS دون تعارض على القيد الفريد (company_id, order)
+        for org in orgs:
+            existing_by_sys = {
+                cs.fk_system_id: cs
+                for cs in CompanySystem.objects.using('screen').filter(company_id=org.id)
+            }
+            used_orders = {cs.order for cs in existing_by_sys.values() if cs.order is not None}
+            for sys_obj in System.objects.using('screen').filter(is_deleted=False).order_by('order', 'id'):
+                if sys_obj.id in existing_by_sys:
+                    continue
+                desired = sys_obj.order or 1
+                while desired in used_orders:
+                    desired += 1
+                CompanySystem.objects.using('screen').create(
                     company_id=org.id,
                     fk_system=sys_obj,
-                    defaults={'order': sys_obj.order or 1},
+                    order=desired,
                 )
+                used_orders.add(desired)
 
         # تعريف الشاشات المساندة حسب name_en للنظام (لا يلمس GPMS إطلاقاً)
         # ملاحظة: SectionView/SpecializationView و LevelView/SemesterView شاشات فرعية تحتاج معامل :fk_college أو :fk_batch من الشاشة الأب

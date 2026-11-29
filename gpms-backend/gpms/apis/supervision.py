@@ -7,7 +7,7 @@ from gpms.choices import GPMSRoleChoices
 from gpms.permissions import GPMSAccessControl
 from gpms.models import SupervisionMeeting
 from gpms.serializers import SupervisionMeetingSerializer
-from gpms.services import SupervisionService, UMSIntegrationBridge
+from gpms.services import SupervisionService, UMSDataService
 
 
 class SupervisionMeetingMVS(GPMSScopedMVS):
@@ -29,7 +29,7 @@ class SupervisionMeetingMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -38,7 +38,7 @@ class SupervisionMeetingMVS(GPMSScopedMVS):
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id).distinct()

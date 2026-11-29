@@ -30,7 +30,7 @@ from gpms.serializers import (
 from gpms.services import (
     ProposalService,
     SuggestionService,
-    UMSIntegrationBridge,
+    UMSDataService,
 )
 from gpms.choices import (
     GPMSRoleChoices,
@@ -56,21 +56,23 @@ def _is_privileged_user(user) -> bool:
 
 
 def _get_branch_student_ids(allowed_branches):
-    """إرجاع معرفات الطلاب المنتمين للفروع المسموح بها (لعزل StudentSuggestion بدون حقل فرع مباشر)."""
+    """إرجاع معرفات الطلاب المنتمين للفروع المسموح بها عبر Django ORM مباشرة على UMS."""
     if not allowed_branches:
         return []
-    from OpenSoftCoreV41.usermanager.models.User import User
-    ids = set(
-        User.objects.filter(fk_organization_id__in=allowed_branches).values_list('id', flat=True)
+    from student_affairs.models.Student import Student
+    return list(
+        Student.objects.filter(is_deleted=False)
+        .filter(
+            Q(
+                student_batch__is_current=True,
+                student_batch__is_deleted=False,
+                student_batch__fk_branch_id__in=allowed_branches,
+            )
+            | Q(fk_user__fk_organization_id__in=allowed_branches)
+        )
+        .values_list('id', flat=True)
+        .distinct()
     )
-    reg = UMSIntegrationBridge._get_custom_registry()
-    for sid_str, meta in (reg.get('students_by_id') or {}).items():
-        try:
-            if int(meta.get('branch_id', 0)) in allowed_branches:
-                ids.add(int(sid_str))
-        except (TypeError, ValueError):
-            pass
-    return list(ids)
 
 
 class StudentSuggestionMVS(GPMSScopedMVS):
@@ -89,7 +91,7 @@ class StudentSuggestionMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if s_dto:
                 return qs.filter(fk_student_id=s_dto.student_id)
             return qs.none()
@@ -106,7 +108,7 @@ class StudentSuggestionMVS(GPMSScopedMVS):
             headed_sections = GPMSAccessControl.get_chair_section_ids(user)
             if not headed_sections:
                 return qs.none()
-            specs_map = UMSIntegrationBridge.get_specializations_map()
+            specs_map = UMSDataService.get_specializations_map()
             allowed_spec_ids = [
                 sid for sid, info in specs_map.items()
                 if info.get('section_id') in headed_sections
@@ -137,7 +139,7 @@ class StudentSuggestionMVS(GPMSScopedMVS):
             raise ValidationException('لا يمكن تعديل فكرة طالب تم تحويلها إلى مسودة مشروع (BR39).')
         user = self.request.user
         if not _is_privileged_user(user) and _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto or s_dto.student_id != instance.fk_student_id:
                 raise PermissionDenied('لا يمكنك تعديل فكرة طالب آخر.')
             if instance.status not in (SuggestionStatusChoices.PENDING, SuggestionStatusChoices.CHANGES_REQUESTED):
@@ -150,7 +152,7 @@ class StudentSuggestionMVS(GPMSScopedMVS):
         user = self.request.user
         if not _is_privileged_user(user):
             if _is_student_user(user):
-                s_dto = UMSIntegrationBridge.get_student_by_user(user)
+                s_dto = UMSDataService.get_student_by_user(user)
                 if not s_dto or s_dto.student_id != instance.fk_student_id:
                     raise PermissionDenied('لا يمكنك حذف فكرة طالب آخر.')
                 if instance.status not in (SuggestionStatusChoices.PENDING, SuggestionStatusChoices.CHANGES_REQUESTED):
@@ -223,7 +225,7 @@ class StudentProposalMVS(GPMSScopedMVS):
 
         # الطالب يرى فقط خطة مشروع فريقه
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if s_dto:
                 return qs.filter(
                     fk_team__members__fk_student_id=s_dto.student_id,
@@ -233,7 +235,7 @@ class StudentProposalMVS(GPMSScopedMVS):
 
         # المشرف الأكاديمي فقط (غير رئيس قسم) يرى خطط المشاريع للفرق المسندة إليه
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if emp:
                 return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
             return qs.none()
@@ -438,7 +440,7 @@ class ProposalVersionMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -447,7 +449,7 @@ class ProposalVersionMVS(GPMSScopedMVS):
             ).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_proposal__fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -488,7 +490,7 @@ class ProposalVersionMVS(GPMSScopedMVS):
 
         if not _is_privileged_user(user):
             if _is_student_user(user):
-                s_dto = UMSIntegrationBridge.get_student_by_user(user)
+                s_dto = UMSDataService.get_student_by_user(user)
                 is_member = s_dto and team.members.filter(
                     fk_student_id=s_dto.student_id,
                     status=MemberStatusChoices.ACTIVE,
@@ -497,7 +499,7 @@ class ProposalVersionMVS(GPMSScopedMVS):
                 if not is_member:
                     raise PermissionDenied('لا تملك صلاحية تنزيل ملف خطة مشروع لفريق آخر (BR34).')
             elif _is_supervisor_user(user):
-                emp = UMSIntegrationBridge.get_employee_by_user(user)
+                emp = UMSDataService.get_employee_by_user(user)
                 if not emp or team.fk_supervisor_employee_id != emp.employee_id:
                     raise PermissionDenied('لا يمكنك تنزيل ملف خطة مشروع لفريق غير مسند إليك.')
             elif GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -542,7 +544,7 @@ class ProposalReviewMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -551,7 +553,7 @@ class ProposalReviewMVS(GPMSScopedMVS):
             ).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_version__fk_proposal__fk_team__fk_supervisor_employee_id=emp.employee_id)

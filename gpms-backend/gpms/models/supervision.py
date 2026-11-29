@@ -23,7 +23,12 @@ class SupervisionMeeting(SoftDeleteModel, ExIdModel):
         related_name='gpms_supervision_meetings',
         verbose_name=_("الجامعة/الفرع"),
     )
-    fk_supervisor_employee_id = models.IntegerField(verbose_name=_("معرف المشرف"))
+    fk_supervisor_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.PROTECT,
+        related_name='gpms_supervision_meetings',
+        verbose_name=_("المشرف الأكاديمي"),
+    )
     meeting_number = models.PositiveIntegerField(default=1, verbose_name=_("رقم الاجتماع"))
     meeting_date = models.DateField(verbose_name=_("تاريخ الاجتماع"))
     topic = models.CharField(max_length=255, verbose_name=_("موضوع الاجتماع"))
@@ -49,7 +54,7 @@ class SupervisionMeeting(SoftDeleteModel, ExIdModel):
         indexes = [
             models.Index(fields=['fk_branch', 'meeting_date']),
             models.Index(fields=['fk_team', 'is_at_risk']),
-            models.Index(fields=['fk_supervisor_employee_id']),
+            models.Index(fields=['fk_supervisor_employee']),
         ]
 
 
@@ -67,7 +72,12 @@ class MeetingAttendance(SoftDeleteModel, ExIdModel):
         related_name='meeting_attendances',
         verbose_name=_("عضو الفريق"),
     )
-    fk_student_id = models.IntegerField(verbose_name=_("معرف الطالب"))
+    fk_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_meeting_attendances',
+        verbose_name=_("الطالب"),
+    )
     status = models.PositiveSmallIntegerField(
         choices=AttendanceStatusChoices.choices,
         default=AttendanceStatusChoices.PRESENT,

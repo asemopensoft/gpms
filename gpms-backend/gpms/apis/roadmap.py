@@ -28,7 +28,7 @@ from gpms.serializers import (
     TeamProgressUpdateSerializer,
     SharedServiceSerializer,
 )
-from gpms.services import ExecutionService, UMSIntegrationBridge
+from gpms.services import ExecutionService, UMSDataService
 
 class RoadmapTemplateMVS(GPMSScopedMVS):
     queryset = RoadmapTemplate.objects.filter(
@@ -75,7 +75,7 @@ class MasterRoadmapPhaseMVS(GPMSScopedMVS):
 class YearlyRoadmapMVS(GPMSScopedMVS):
     queryset = YearlyRoadmap.objects.filter(
         is_deleted=False
-    ).select_related('fk_template', 'fk_branch').prefetch_related('phases').order_by('-fk_academic_year_id', '-id')
+    ).select_related('fk_template', 'fk_branch', 'fk_academic_year').prefetch_related('phases').order_by('-fk_academic_year_id', '-id')
     serializer_class = YearlyRoadmapSerializer
     branch_lookup_field = 'fk_branch_id'
 
@@ -111,7 +111,7 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -120,7 +120,7 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)

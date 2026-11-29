@@ -11,7 +11,7 @@ from gpms.models import (
     ProjectPublicationDecision,
     ExecutedProject,
 )
-from gpms.services import ProjectService, UMSIntegrationBridge
+from gpms.services import ProjectService, UMSDataService
 
 
 class SuggestedProjectRevisionSerializer(GPMSBaseSerializer):
@@ -29,12 +29,12 @@ class SuggestedProjectRevisionSerializer(GPMSBaseSerializer):
 
     def get_changed_by_name(self, obj):
         if obj.fk_changed_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_changed_by)
+            return UMSDataService.format_user_name(obj.fk_changed_by)
         return 'غير محدد'
 
     def get_decided_by_name(self, obj):
         if obj.fk_decided_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_decided_by)
+            return UMSDataService.format_user_name(obj.fk_decided_by)
         return ''
 
 
@@ -113,11 +113,14 @@ class SuggestedProjectSerializer(GPMSBaseSerializer):
         }
 
     def get_specializations(self, obj):
-        rows = list(obj.specializations.filter(is_deleted=False).values('id', 'fk_specialization_id'))
-        spec_ids = [r['fk_specialization_id'] for r in rows]
-        specs_map = UMSIntegrationBridge.get_specializations_map(spec_ids)
-        for r in rows:
-            r['specialization_name'] = specs_map.get(r['fk_specialization_id'], {}).get('name_ar', f"تخصص #{r['fk_specialization_id']}")
+        rows = []
+        for s in obj.specializations.filter(is_deleted=False).select_related('fk_specialization'):
+            spec = getattr(s, 'fk_specialization', None)
+            rows.append({
+                'id': s.id,
+                'fk_specialization_id': s.fk_specialization_id,
+                'specialization_name': spec.name_ar if spec else f"تخصص #{s.fk_specialization_id}",
+            })
         return rows
 
     def get_levels(self, obj):
@@ -176,7 +179,7 @@ class ProjectPublicationDecisionSerializer(GPMSBaseSerializer):
 
     def get_actor_name(self, obj):
         if obj.fk_actor:
-            return UMSIntegrationBridge.format_user_name(obj.fk_actor)
+            return UMSDataService.format_user_name(obj.fk_actor)
         return 'الإدارة المركزية'
 
 
@@ -194,18 +197,16 @@ class ExecutedProjectSerializer(GPMSBaseSerializer):
         fields = '__all__'
 
     def get_academic_year_name(self, obj):
-        return UMSIntegrationBridge.get_academic_year_label(obj.fk_academic_year_id)
+        if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
+            return str(obj.fk_academic_year.year_m)
+        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
 
     def get_section_name(self, obj):
-        if obj.fk_section_id:
-            sec_map = UMSIntegrationBridge.get_sections_map([obj.fk_section_id])
-            return sec_map.get(obj.fk_section_id, {}).get('name_ar', f'القسم #{obj.fk_section_id}')
+        if obj.fk_section_id and getattr(obj, 'fk_section', None):
+            return obj.fk_section.name_ar
         return 'عام'
 
     def get_supervisor_name(self, obj):
-        if obj.fk_supervisor_employee_id:
-            emp = UMSIntegrationBridge.get_employee_by_id(obj.fk_supervisor_employee_id)
-            if emp:
-                return emp.full_name_ar
-            return f'د. المشرف الأكاديمي (#{obj.fk_supervisor_employee_id})'
+        if obj.fk_supervisor_employee_id and getattr(obj, 'fk_supervisor_employee', None):
+            return obj.fk_supervisor_employee.name_ar
         return 'غير محدد'

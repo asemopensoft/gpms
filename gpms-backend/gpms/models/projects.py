@@ -191,8 +191,11 @@ class SuggestedProjectSpecialization(SoftDeleteModel, ExIdModel):
         SuggestedProject, on_delete=models.CASCADE,
         related_name='specializations', verbose_name=_("المشروع")
     )
-    fk_specialization_id = models.IntegerField(
-        verbose_name=_("معرف التخصص")
+    fk_specialization = models.ForeignKey(
+        'system_management.Specialization',
+        on_delete=models.PROTECT,
+        related_name='gpms_suggested_projects',
+        verbose_name=_("التخصص")
     )
 
     class Meta:
@@ -200,7 +203,7 @@ class SuggestedProjectSpecialization(SoftDeleteModel, ExIdModel):
         verbose_name_plural = _("تخصصات المشاريع")
         constraints = [
             models.UniqueConstraint(
-                fields=['fk_project', 'fk_specialization_id'],
+                fields=['fk_project', 'fk_specialization'],
                 name='unique_project_specialization_not_deleted',
                 condition=Q(is_deleted=False),
             ),
@@ -321,23 +324,32 @@ class ExecutedProject(SoftDeleteModel, ExIdModel):
         verbose_name=_("المشروع الأصلي")
     )
 
-    # روابط المؤسسة والبيانات الأكاديمية من UMS
+    # روابط المؤسسة والبيانات الأكاديمية المباشرة من UMS
     fk_branch = models.ForeignKey(
         'common.Organization',
         on_delete=models.PROTECT,
         related_name='gpms_executed_projects',
         verbose_name=_("الجامعة/الفرع")
     )
-    fk_academic_year_id = models.IntegerField(
-        verbose_name=_("معرف السنة الأكاديمية")
+    fk_academic_year = models.ForeignKey(
+        'system_management.AcademicYear',
+        on_delete=models.PROTECT,
+        related_name='gpms_executed_projects',
+        verbose_name=_("السنة الأكاديمية")
     )
-    fk_section_id = models.IntegerField(
+    fk_section = models.ForeignKey(
+        'system_management.Section',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف القسم المسؤول")
+        related_name='gpms_executed_projects',
+        verbose_name=_("القسم المسؤول")
     )
-    fk_supervisor_employee_id = models.IntegerField(
+    fk_supervisor_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف المشرف الأكاديمي")
+        related_name='gpms_supervised_executed_projects',
+        verbose_name=_("المشرف الأكاديمي")
     )
     fk_thesis_id = models.IntegerField(
         null=True, blank=True,
@@ -379,5 +391,5 @@ class ExecutedProject(SoftDeleteModel, ExIdModel):
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['fk_branch', 'status']),
-            models.Index(fields=['fk_academic_year_id']),
+            models.Index(fields=['fk_academic_year']),
         ]

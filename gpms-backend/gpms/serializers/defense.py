@@ -2,7 +2,7 @@
 from rest_framework import serializers
 from .base import GPMSBaseSerializer
 from gpms.models import DefenseCommittee, DefenseCommitteeMember, DefenseSession
-from gpms.services import UMSIntegrationBridge
+from gpms.services import UMSDataService
 
 
 class DefenseCommitteeMemberSerializer(GPMSBaseSerializer):
@@ -15,9 +15,8 @@ class DefenseCommitteeMemberSerializer(GPMSBaseSerializer):
         fields = '__all__'
 
     def get_employee_name(self, obj):
-        if obj.fk_employee_id:
-            dto = UMSIntegrationBridge.get_employee_by_id(obj.fk_employee_id)
-            return dto.full_name_ar if dto else f"عضو هيئة تدريس #{obj.fk_employee_id}"
+        if obj.fk_employee_id and getattr(obj, 'fk_employee', None):
+            return obj.fk_employee.name_ar
         return ''
 
     def get_display_name(self, obj):
@@ -59,7 +58,7 @@ class DefenseCommitteeSerializer(GPMSBaseSerializer):
 
     def get_created_by_name(self, obj):
         if obj.fk_created_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_created_by)
+            return UMSDataService.format_user_name(obj.fk_created_by)
         return ''
 
 

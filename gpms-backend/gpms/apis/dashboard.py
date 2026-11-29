@@ -34,7 +34,7 @@ from gpms.choices import (
     WithdrawalRequestStatusChoices,
     ProgressUpdateStatusChoices,
 )
-from gpms.services import UMSIntegrationBridge, SettingsService
+from gpms.services import UMSDataService, SettingsService
 
 
 def _is_student_user(user) -> bool:
@@ -100,7 +100,7 @@ class GPMSDashboardAPIView(APIView):
                 progress_qs = progress_qs.filter(fk_team__fk_branch_id__in=branch_ids)
 
             if _is_supervisor_user(user):
-                emp = UMSIntegrationBridge.get_employee_by_user(user)
+                emp = UMSDataService.get_employee_by_user(user)
                 if emp:
                     teams_qs = teams_qs.filter(fk_supervisor_employee_id=emp.employee_id)
                     proposals_qs = proposals_qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -228,7 +228,7 @@ class GPMSDashboardAPIView(APIView):
             'user_context': {
                 'user_id': user.id,
                 'username': user.username,
-                'full_name': UMSIntegrationBridge.format_user_name(user),
+                'full_name': UMSDataService.format_user_name(user),
                 'is_central': is_central,
                 'branch_ids': branch_ids,
                 'roles': roles_list,
@@ -289,19 +289,19 @@ class UMSLookupsAPIView(APIView):
         filter_spec_id = self._parse_int_param(request, 'specialization_id')
         filter_level_no = self._parse_int_param(request, 'level_number')
 
-        sections_map = UMSIntegrationBridge.get_sections_map(branch_ids=scope_branch_ids)
-        specs_map = UMSIntegrationBridge.get_specializations_map(branch_ids=scope_branch_ids)
-        years_map = UMSIntegrationBridge.get_academic_years_map()
-        levels = UMSIntegrationBridge.get_levels_list(
+        sections_map = UMSDataService.get_sections_map(branch_ids=scope_branch_ids)
+        specs_map = UMSDataService.get_specializations_map(branch_ids=scope_branch_ids)
+        years_map = UMSDataService.get_academic_years_map()
+        levels = UMSDataService.get_levels_list(
             branch_ids=scope_branch_ids,
             specialization_ids=[filter_spec_id] if filter_spec_id else None,
         )
         default_year = SettingsService.get_current_academic_year_id(branch_id=active_org_id)
         max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
-        supervisor_counts = UMSIntegrationBridge.get_supervisor_active_team_counts()
+        supervisor_counts = UMSDataService.get_supervisor_active_team_counts()
 
-        student_dto = UMSIntegrationBridge.get_student_by_user(user) if is_student else None
-        employee_dto = UMSIntegrationBridge.get_employee_by_user(user) if not is_student else None
+        student_dto = UMSDataService.get_student_by_user(user) if is_student else None
+        employee_dto = UMSDataService.get_employee_by_user(user) if not is_student else None
 
         sections = list(sections_map.values())
         specializations = list(specs_map.values())
@@ -310,7 +310,7 @@ class UMSLookupsAPIView(APIView):
             for k, v in sorted(years_map.items(), reverse=True)
         ]
 
-        sup_dtos = UMSIntegrationBridge.list_supervisors(
+        sup_dtos = UMSDataService.list_supervisors(
             branch_ids=scope_branch_ids,
             section_id=filter_section_id,
             search=search_q,
@@ -353,7 +353,7 @@ class UMSLookupsAPIView(APIView):
                     'is_eligible': student_dto.is_eligible_status,
                 })
         else:
-            stu_dtos = UMSIntegrationBridge.list_students(
+            stu_dtos = UMSDataService.list_students(
                 branch_ids=scope_branch_ids,
                 section_id=filter_section_id,
                 specialization_id=filter_spec_id,
@@ -388,7 +388,7 @@ class UMSLookupsAPIView(APIView):
                 'current_user': {
                     'id': user.id,
                     'username': user.username,
-                    'full_name_ar': UMSIntegrationBridge.format_user_name(user),
+                    'full_name_ar': UMSDataService.format_user_name(user),
                     'is_central': is_central,
                     'roles': roles_list,
                     'role_codes': role_codes,

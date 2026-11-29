@@ -31,7 +31,7 @@ from gpms.serializers import (
     TeamDecisionLogSerializer,
     TeamInvitationSerializer,
 )
-from gpms.services import TeamService, ExecutionService, UMSIntegrationBridge
+from gpms.services import TeamService, ExecutionService, UMSDataService
 from gpms.choices import (
     GPMSRoleChoices,
     TeamStatusChoices,
@@ -58,7 +58,9 @@ def _is_privileged_user(user) -> bool:
 class ProjectTeamMVS(GPMSScopedMVS):
     queryset = ProjectTeam.objects.filter(
         is_deleted=False
-    ).select_related('fk_project', 'fk_branch', 'proposal').prefetch_related('members')
+    ).select_related(
+        'fk_project', 'fk_branch', 'fk_section', 'fk_academic_year', 'fk_supervisor_employee', 'proposal'
+    ).prefetch_related('members')
 
     serializer_class = ProjectTeamSerializer
     list_serializer_class = ProjectTeamListSerializer
@@ -75,7 +77,7 @@ class ProjectTeamMVS(GPMSScopedMVS):
 
         # الطالب يرى فريقه أو الفرق الموجودة في جامعته للانضمام إليها
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if s_dto:
                 return qs.filter(
                     Q(fk_branch_id=s_dto.branch_id)
@@ -85,7 +87,7 @@ class ProjectTeamMVS(GPMSScopedMVS):
 
         # المشرف الأكاديمي فقط (غير رئيس قسم) يرى الفرق المسندة إليه فقط
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if emp:
                 return qs.filter(fk_supervisor_employee_id=emp.employee_id).distinct()
             return qs.none()
@@ -162,10 +164,10 @@ class ProjectTeamMVS(GPMSScopedMVS):
         serializer.validated_data['status'] = TeamStatusChoices.FORMING
         serializer.validated_data.setdefault('min_size_at_creation', project.min_team_size)
         serializer.validated_data.setdefault('capacity_snapshot', project.max_team_size)
-        serializer.validated_data.setdefault(
-            'fk_academic_year_id',
-            SettingsService.get_current_academic_year_id(branch_id=branch_id),
-        )
+        if not serializer.validated_data.get('fk_academic_year') and not serializer.validated_data.get('fk_academic_year_id'):
+            serializer.validated_data['fk_academic_year_id'] = SettingsService.get_current_academic_year_id(
+                branch_id=branch_id
+            )
         return super().perform_create(serializer)
 
     def perform_update(self, serializer):
@@ -203,7 +205,7 @@ class ProjectTeamMVS(GPMSScopedMVS):
     @action(detail=False, methods=['get'], url_path='my-team')
     def my_team(self, request):
         """استرجاع الفريق النشط الحالي للطالب المتصل"""
-        s_dto = UMSIntegrationBridge.get_student_by_user(request.user)
+        s_dto = UMSDataService.get_student_by_user(request.user)
         if not s_dto:
             return ResponseHandler.success(data=None)
 
@@ -454,7 +456,7 @@ class ProjectTeamMVS(GPMSScopedMVS):
         team = self.get_object()
         user = request.user
         if not _is_privileged_user(user) and _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             is_member = s_dto and team.members.filter(
                 fk_student_id=s_dto.student_id,
                 status=MemberStatusChoices.ACTIVE,
@@ -474,7 +476,7 @@ class ProjectTeamMVS(GPMSScopedMVS):
         user = request.user
         requests_qs = team.join_requests.filter(is_deleted=False).order_by('submitted_at', 'id')
         if not _is_privileged_user(user) and _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return ResponseHandler.success(data=[])
             is_rep = team.members.filter(
@@ -514,7 +516,7 @@ class TeamMemberMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             active_team_ids = list(
@@ -529,7 +531,7 @@ class TeamMemberMVS(GPMSScopedMVS):
             return qs.filter(fk_team_id__in=active_team_ids)
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -585,7 +587,7 @@ class TeamJoinRequestMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             rep_team_ids = list(
@@ -602,7 +604,7 @@ class TeamJoinRequestMVS(GPMSScopedMVS):
             return qs.filter(q).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -622,7 +624,13 @@ class TeamJoinRequestMVS(GPMSScopedMVS):
     def perform_create(self, serializer):
         team = serializer.validated_data.get('fk_team')
         reason = serializer.validated_data.get('reason') or self.request.data.get('notes', '')
-        student_id = serializer.validated_data.get('fk_student_id') or self.request.data.get('student_id')
+        student_obj = serializer.validated_data.get('fk_student')
+        student_id = (
+            getattr(student_obj, 'id', None)
+            or serializer.validated_data.get('fk_student_id')
+            or self.request.data.get('fk_student_id')
+            or self.request.data.get('student_id')
+        )
         instance = TeamService.submit_join_request(
             team=team,
             actor_user=self.request.user,
@@ -704,7 +712,7 @@ class TeamWithdrawalRequestMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             rep_team_ids = list(
@@ -721,7 +729,7 @@ class TeamWithdrawalRequestMVS(GPMSScopedMVS):
             return qs.filter(q).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -824,7 +832,7 @@ class TeamDecisionLogMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             active_team_ids = list(
@@ -839,7 +847,7 @@ class TeamDecisionLogMVS(GPMSScopedMVS):
             return qs.filter(fk_team_id__in=active_team_ids)
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -874,7 +882,7 @@ class TeamInvitationMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             rep_team_ids = list(
@@ -891,7 +899,7 @@ class TeamInvitationMVS(GPMSScopedMVS):
             return qs.filter(q).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
@@ -910,7 +918,13 @@ class TeamInvitationMVS(GPMSScopedMVS):
 
     def perform_create(self, serializer):
         team = serializer.validated_data.get('fk_team')
-        invited_student_id = serializer.validated_data.get('fk_invited_student_id')
+        invited_student = serializer.validated_data.get('fk_invited_student')
+        invited_student_id = (
+            getattr(invited_student, 'id', None)
+            or serializer.validated_data.get('fk_invited_student_id')
+            or self.request.data.get('fk_invited_student_id')
+            or self.request.data.get('invited_student_id')
+        )
         message = serializer.validated_data.get('message', '')
         invitation = TeamService.send_team_invitation(
             team=team,

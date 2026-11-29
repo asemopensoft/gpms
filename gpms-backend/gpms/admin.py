@@ -38,13 +38,13 @@ safe_register(OutputType, OutputTypeAdmin)
 
 
 class ProjectTrackAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name_ar', 'name_en', 'fk_ums_specialization_id', 'is_deleted')
+    list_display = ('id', 'name_ar', 'name_en', 'fk_ums_specialization', 'is_deleted')
     search_fields = ('name_ar', 'name_en')
 safe_register(ProjectTrack, ProjectTrackAdmin)
 
 
 class ProjectTrackSpecializationAdmin(admin.ModelAdmin):
-    list_display = ('id', 'fk_track', 'fk_specialization_id', 'is_deleted')
+    list_display = ('id', 'fk_track', 'fk_ums_specialization', 'is_deleted')
 safe_register(ProjectTrackSpecialization, ProjectTrackSpecializationAdmin)
 
 

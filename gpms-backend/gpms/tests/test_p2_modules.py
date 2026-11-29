@@ -62,6 +62,15 @@ from gpms.models import (
     YearlyRoadmap,
     YearlyRoadmapPhase,
 )
+from gpms.tests.ums_fixtures import (
+    create_ums_academic_year,
+    create_ums_batch_level,
+    create_ums_employee,
+    create_ums_foundation,
+    create_ums_section_and_spec,
+    create_ums_student,
+    ensure_gpms_screens_and_groups,
+)
 
 
 CustomGroup = User._meta.get_field('groups').related_model
@@ -133,6 +142,8 @@ class _P2BaseTestCase(TestCase):
             branch_no='P2-C2',
         )
 
+        ensure_gpms_screens_and_groups(org_id=cls.college.id)
+
         ut_model = User._meta.get_field('fk_user_type').related_model
         cls.ut_student, _ = ut_model.objects.get_or_create(id=2, defaults={'name_ar': 'طالب', 'name_en': 'student', 'is_active': True})
         cls.ut_employee, _ = ut_model.objects.get_or_create(id=3, defaults={'name_ar': 'موظف', 'name_en': 'employee', 'is_active': True})
@@ -151,8 +162,27 @@ class _P2BaseTestCase(TestCase):
         cls.stu_free = _make_user('p2_stu_free', cls.ut_student, cls.college, 'GPMS Students')
         cls.stu_free2 = _make_user('p2_stu_free2', cls.ut_student, cls.college, 'GPMS Students')
 
+        cls.ay = create_ums_academic_year('2026-2027', is_cournt=True)
+        cls.foundation = create_ums_foundation(cls.college)
+        cls.sec_cs, cls.spec_cs = create_ums_section_and_spec(
+            cls.college, cls.foundation, section_name='قسم علوم الحاسوب P2', spec_name='علوم الحاسوب P2', code='P2CS'
+        )
+        cls.batch, cls.lvl, cls.sem = create_ums_batch_level(cls.spec_cs, cls.ay)
+        cls.emp_chair, _ = create_ums_employee(
+            cls.chair, cls.college, name_ar='رئيس قسم P2', dept_name=cls.sec_cs.name_ar, is_faculty=True, is_manager=True
+        )
+        cls.emp_sup1, _ = create_ums_employee(cls.sup1, cls.college, name_ar='مشرف 1 P2', dept_name=cls.sec_cs.name_ar, is_faculty=True)
+        cls.emp_sup2, _ = create_ums_employee(cls.sup2, cls.college, name_ar='مشرف 2 P2', dept_name=cls.sec_cs.name_ar, is_faculty=True)
+        cls.emp_sup3, _ = create_ums_employee(cls.sup3, cls.college, name_ar='مشرف 3 P2', dept_name=cls.sec_cs.name_ar, is_faculty=True)
+
+        cls.stu1_rec, cls.sb1 = create_ums_student(cls.stu1, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 1 P2')
+        cls.stu2_rec, cls.sb2 = create_ums_student(cls.stu2, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 2 P2')
+        cls.stu3_rec, cls.sb3 = create_ums_student(cls.stu3, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب 3 P2')
+        cls.stu_free_rec, cls.sb_free = create_ums_student(cls.stu_free, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب حر 1 P2')
+        cls.stu_free2_rec, cls.sb_free2 = create_ums_student(cls.stu_free2, cls.college, cls.foundation, cls.spec_cs, cls.batch, cls.lvl, cls.sem, cls.ay, full_name_ar='طالب حر 2 P2')
+
         cls.output_type = OutputType.objects.create(name_ar='نظام برمجي P2', name_en='Software P2', code_prefix='P2SW')
-        cls.track = ProjectTrack.objects.create(name_ar='مسار ذكاء P2', name_en='AI Track P2')
+        cls.track = ProjectTrack.objects.create(name_ar='مسار ذكاء P2', name_en='AI Track P2', fk_ums_specialization=cls.spec_cs)
 
         cls.project1 = SuggestedProject.objects.create(
             number='P2-2026-001',
@@ -180,44 +210,44 @@ class _P2BaseTestCase(TestCase):
         cls.team1 = ProjectTeam.objects.create(
             fk_project=cls.project1,
             fk_branch=cls.college,
-            fk_section_id=101,
-            fk_academic_year_id=2026,
+            fk_section=cls.sec_cs,
+            fk_academic_year=cls.ay,
             min_size_at_creation=2,
             capacity_snapshot=4,
             status=TeamStatusChoices.IN_PROGRESS,
-            fk_supervisor_employee_id=cls.sup1.id,
+            fk_supervisor_employee=cls.emp_sup1,
             fk_approved_by=cls.chair,
             approved_at=timezone.now() - timedelta(days=2),
         )
         cls.tm1 = TeamMember.objects.create(
-            fk_team=cls.team1, fk_student_id=cls.stu1.id, fk_student_batch_id=202601,
+            fk_team=cls.team1, fk_student=cls.stu1_rec, fk_student_batch=cls.sb1,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
         cls.tm2 = TeamMember.objects.create(
-            fk_team=cls.team1, fk_student_id=cls.stu2.id, fk_student_batch_id=202602,
+            fk_team=cls.team1, fk_student=cls.stu2_rec, fk_student_batch=cls.sb2,
             status=MemberStatusChoices.ACTIVE, is_representative=False,
         )
 
         cls.team2 = ProjectTeam.objects.create(
             fk_project=cls.project2,
             fk_branch=cls.college,
-            fk_section_id=101,
-            fk_academic_year_id=2026,
+            fk_section=cls.sec_cs,
+            fk_academic_year=cls.ay,
             min_size_at_creation=1,
             capacity_snapshot=3,
             status=TeamStatusChoices.IN_PROGRESS,
-            fk_supervisor_employee_id=cls.sup2.id,
+            fk_supervisor_employee=cls.emp_sup2,
             fk_approved_by=cls.chair,
             approved_at=timezone.now() - timedelta(days=2),
         )
         cls.tm3 = TeamMember.objects.create(
-            fk_team=cls.team2, fk_student_id=cls.stu3.id, fk_student_batch_id=202603,
+            fk_team=cls.team2, fk_student=cls.stu3_rec, fk_student_batch=cls.sb3,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
 
         cls.template = RoadmapTemplate.objects.create(title_ar='قالب P2', fk_output_type=cls.output_type, is_default=True)
         cls.roadmap = YearlyRoadmap.objects.create(
-            fk_template=cls.template, fk_academic_year_id=2026, fk_branch=cls.college,
+            fk_template=cls.template, fk_academic_year=cls.ay, fk_branch=cls.college,
         )
         cls.past_phase = YearlyRoadmapPhase.objects.create(
             fk_yearly_roadmap=cls.roadmap,
@@ -272,20 +302,20 @@ class DefenseCommitteeAndSessionTests(_P2BaseTestCase):
         # تعارض مصالح: مشرف الفريق (sup1) لا يمكن أن يكون رئيس لجنة أو ممتحناً خارجياً لنفس الفريق!
         res_coi_chair = chair_client.post(
             f'/gpms/defense-committee/{c1_id}/add-member/',
-            {'fk_employee_id': self.sup1.id, 'role': DefenseRoleChoices.CHAIR},
+            {'fk_employee_id': self.emp_sup1.id, 'role': DefenseRoleChoices.CHAIR},
         )
         self.assertEqual(res_coi_chair.status_code, 400)
 
         res_coi_ext = chair_client.post(
             f'/gpms/defense-committee/{c1_id}/add-member/',
-            {'fk_employee_id': self.sup1.id, 'role': DefenseRoleChoices.EXTERNAL_EXAMINER},
+            {'fk_employee_id': self.emp_sup1.id, 'role': DefenseRoleChoices.EXTERNAL_EXAMINER},
         )
         self.assertEqual(res_coi_ext.status_code, 400)
 
         # إضافة رئيس لجنة صالح (sup2) + ممتحن خارجي بدون employee_id + ممتحن داخلي (sup3)
         r_m1 = chair_client.post(
             f'/gpms/defense-committee/{c1_id}/add-member/',
-            {'fk_employee_id': self.sup2.id, 'role': DefenseRoleChoices.CHAIR},
+            {'fk_employee_id': self.emp_sup2.id, 'role': DefenseRoleChoices.CHAIR},
         )
         self.assertEqual(r_m1.status_code, 200)
         r_m2 = chair_client.post(
@@ -315,7 +345,7 @@ class DefenseCommitteeAndSessionTests(_P2BaseTestCase):
         r_c2 = chair_client.post('/gpms/defense-committee/', {'fk_team': self.team2.id, 'name': 'لجنة فريق 2'})
         self.assertIn(r_c2.status_code, (200, 201))
         c2_id = r_c2.data['data']['id']
-        chair_client.post(f'/gpms/defense-committee/{c2_id}/add-member/', {'fk_employee_id': self.sup3.id, 'role': DefenseRoleChoices.CHAIR})
+        chair_client.post(f'/gpms/defense-committee/{c2_id}/add-member/', {'fk_employee_id': self.emp_sup3.id, 'role': DefenseRoleChoices.CHAIR})
 
         # تعارض القاعة في وقت متداخل في نفس القاعة Hall-A -> 400!
         r_room_conflict = chair_client.post('/gpms/defense-session/', {
@@ -328,7 +358,7 @@ class DefenseCommitteeAndSessionTests(_P2BaseTestCase):
         self.assertEqual(r_room_conflict.status_code, 400)
 
         # تعارض الممتحن: نضيف sup2 كممتحن داخلي في لجنة 2 ثم نجدول في قاعة مختلفة بنفس الوقت -> 400!
-        chair_client.post(f'/gpms/defense-committee/{c2_id}/add-member/', {'fk_employee_id': self.sup2.id, 'role': DefenseRoleChoices.INTERNAL_EXAMINER})
+        chair_client.post(f'/gpms/defense-committee/{c2_id}/add-member/', {'fk_employee_id': self.emp_sup2.id, 'role': DefenseRoleChoices.INTERNAL_EXAMINER})
         r_examiner_conflict = chair_client.post('/gpms/defense-session/', {
             'fk_committee': c2_id,
             'scheduled_date': session_date,
@@ -404,9 +434,9 @@ class GradingModuleTests(_P2BaseTestCase):
             fk_proposal=proposal,
             fk_suggested_project=self.project1,
             fk_branch=self.college,
-            fk_academic_year_id=2026,
-            fk_section_id=101,
-            fk_supervisor_employee_id=self.sup1.id,
+            fk_academic_year=self.ay,
+            fk_section=self.sec_cs,
+            fk_supervisor_employee=self.emp_sup1,
             title='مشروع منفذ P2',
             status=ExecutedProjectStatusChoices.COMPLETED,
         )
@@ -425,8 +455,8 @@ class GradingModuleTests(_P2BaseTestCase):
             'midterm_score': 80,
             'defense_score': 92,
             'student_grades': [
-                {'fk_student_id': self.stu1.id, 'individual_adjustment': 3, 'notes': 'أداء قيادي'},
-                {'fk_student_id': self.stu2.id, 'individual_adjustment': -5, 'notes': 'تأخر في تسليم المهام'},
+                {'fk_student_id': self.stu1_rec.id, 'individual_adjustment': 3, 'notes': 'أداء قيادي'},
+                {'fk_student_id': self.stu2_rec.id, 'individual_adjustment': -5, 'notes': 'تأخر في تسليم المهام'},
             ],
         }, format='json')
         self.assertEqual(r_save.status_code, 200)
@@ -462,14 +492,14 @@ class GradingModuleTests(_P2BaseTestCase):
         # بعد الاعتماد: كل طالب يرى درجته الفردية فقط!
         list_stu1 = self._list_items(stu1_client.get('/gpms/student-grade/'))
         self.assertEqual(len(list_stu1), 1)
-        self.assertEqual(list_stu1[0]['fk_student_id'], self.stu1.id)
+        self.assertEqual(list_stu1[0]['fk_student_id'], self.stu1_rec.id)
         self.assertEqual(Decimal(str(list_stu1[0]['final_score'])), Decimal('92.00'))
         self.assertEqual(list_stu1[0]['letter_grade'], 'A')
         self.assertTrue(list_stu1[0]['is_passed'])
 
         list_stu2 = self._list_items(stu2_client.get('/gpms/student-grade/'))
         self.assertEqual(len(list_stu2), 1)
-        self.assertEqual(list_stu2[0]['fk_student_id'], self.stu2.id)
+        self.assertEqual(list_stu2[0]['fk_student_id'], self.stu2_rec.id)
         self.assertEqual(Decimal(str(list_stu2[0]['final_score'])), Decimal('84.00'))
         self.assertEqual(list_stu2[0]['letter_grade'], 'B')
 
@@ -550,7 +580,7 @@ class SupervisionAndDeliverablesTests(_P2BaseTestCase):
 
 
 class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
-    """اختبارات الإشعارات الداخلية + /chat/system-notifications/ + دعوات الفرق وسياسة REQUIRE_TEAM_INVITATION"""
+    """اختبارات الإشعارات الداخلية + دعوات الفرق وسياسة REQUIRE_TEAM_INVITATION"""
 
     def test_notifications_inbox_and_chat_endpoint_isolation(self):
         stu1_client = self._auth(self.stu1)
@@ -572,17 +602,18 @@ class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
             category='team',
         )
 
-        # unread-count و chat/system-notifications
+        # unread-count وصندوق إشعارات GPMS الخاص بكل مستخدم
         c_res = stu1_client.get('/gpms/notification/unread-count/')
         self.assertEqual(c_res.status_code, 200)
         self.assertGreaterEqual(c_res.data['data']['unread_count'], 1)
 
-        chat_res = stu1_client.get('/chat/system-notifications/')
-        self.assertEqual(chat_res.status_code, 200)
-        self.assertTrue(chat_res.data['success'])
-        ids = [item['id'] for item in chat_res.data['data']]
+        inbox_items = self._list_items(stu1_client.get('/gpms/notification/'))
+        ids = [item['id'] for item in inbox_items]
         self.assertIn(n1.id, ids)
-        self.assertTrue(all('title' in item and 'message' in item and 'action_route' in item for item in chat_res.data['data']))
+        self.assertTrue(all('title_ar' in item and 'body_ar' in item and 'action_route' in item for item in inbox_items))
+
+        stu2_items = self._list_items(stu2_client.get('/gpms/notification/'))
+        self.assertNotIn(n1.id, [item['id'] for item in stu2_items])
 
         # stu2 لا يستطيع قراءة إشعار stu1 عبر mark-read
         r_cross = stu2_client.post(f'/gpms/notification/{n1.id}/mark-read/')
@@ -602,14 +633,14 @@ class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
         forming_team = ProjectTeam.objects.create(
             fk_project=self.project1,
             fk_branch=self.college,
-            fk_section_id=101,
-            fk_academic_year_id=2026,
+            fk_section=self.sec_cs,
+            fk_academic_year=self.ay,
             min_size_at_creation=2,
             capacity_snapshot=4,
             status=TeamStatusChoices.FORMING,
         )
         TeamMember.objects.create(
-            fk_team=forming_team, fk_student_id=self.stu_free.id, fk_student_batch_id=202690,
+            fk_team=forming_team, fk_student=self.stu_free_rec, fk_student_batch=self.sb_free,
             status=MemberStatusChoices.ACTIVE, is_representative=True,
         )
 
@@ -628,7 +659,7 @@ class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
         # إرسال دعوة من ممثل الفريق -> رفضها -> إعادة الدعوة -> قبولها
         r_inv1 = rep_client.post('/gpms/team-invitation/', {
             'fk_team': forming_team.id,
-            'fk_invited_student_id': self.stu_free2.id,
+            'fk_invited_student_id': self.stu_free2_rec.id,
             'message': 'مرحباً بك في الفريق',
         })
         self.assertIn(r_inv1.status_code, (200, 201))
@@ -640,7 +671,7 @@ class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
 
         r_inv2 = rep_client.post('/gpms/team-invitation/', {
             'fk_team': forming_team.id,
-            'fk_invited_student_id': self.stu_free2.id,
+            'fk_invited_student_id': self.stu_free2_rec.id,
             'message': 'دعوة ثانية',
         })
         self.assertIn(r_inv2.status_code, (200, 201))
@@ -652,7 +683,7 @@ class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
         self.assertTrue(
             TeamMember.objects.filter(
                 fk_team=forming_team,
-                fk_student_id=self.stu_free2.id,
+                fk_student_id=self.stu_free2_rec.id,
                 status=MemberStatusChoices.ACTIVE,
                 is_deleted=False,
             ).exists()
@@ -660,7 +691,7 @@ class NotificationsAndTeamInvitationsTests(_P2BaseTestCase):
 
 
 class ReportsAndMigration0016Tests(_P2BaseTestCase):
-    """اختبارات التقارير الرسمية وتصدير CSV + التحقق من هجرة الشاشات 0016"""
+    """اختبارات التقارير الرسمية وتصدير CSV + التحقق من شاشات وصلاحيات GPMS في UMS"""
 
     def test_reports_summary_csv_and_rbac(self):
         stu_client = self._auth(self.stu1)
@@ -682,7 +713,7 @@ class ReportsAndMigration0016Tests(_P2BaseTestCase):
         self.assertIn('term_summary', payload)
         # الطالب stu_free غير مرتبط بفريق فيظهر في unassigned_students
         unassigned_ids = {s['student_id'] for s in payload['unassigned_students']}
-        self.assertIn(self.stu_free.id, unassigned_ids)
+        self.assertIn(self.stu_free_rec.id, unassigned_ids)
 
         self.assertEqual(uni_client.get('/gpms/reports/summary/').status_code, 200)
         self.assertEqual(sup_client.get('/gpms/reports/summary/').status_code, 200)
@@ -699,8 +730,9 @@ class ReportsAndMigration0016Tests(_P2BaseTestCase):
         self.assertEqual(chair_client.get('/gpms/reports/export-csv/?report_type=invalid').status_code, 400)
 
     def test_migration_0016_screens_and_ghost_cleanup(self):
-        # لا يوجد نظام شبحي باسم GPMS غير النظام #1
-        self.assertFalse(System.objects.filter(name_en='GPMS').exclude(id=1).exists())
+        # لا يوجد نظام شبحي باسم GPMS — النظام المسجل رسمياً هو GPMS System
+        self.assertFalse(System.objects.filter(name_en='GPMS', is_deleted=False).exists())
+        self.assertTrue(System.objects.filter(name_en='GPMS System', is_deleted=False).exists())
 
         # gpms-withdrawal-requests أصبحت PROCESS (2) و gpms-join-requests بعنوان موحد
         w_sc = Screen.objects.filter(route='gpms-withdrawal-requests').first()

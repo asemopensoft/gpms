@@ -33,7 +33,7 @@ from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
 from .settings_service import SettingsService
-from .ums_bridge import UMSIntegrationBridge
+from .ums_queries import UMSDataService
 
 
 class ProposalService:
@@ -82,7 +82,7 @@ class ProposalService:
             ).order_by('-is_representative', 'joined_at', 'id')
         )
         student_ids = [m.fk_student_id for m in active_members]
-        students_map = UMSIntegrationBridge.get_students_map(student_ids)
+        students_map = UMSDataService.get_students_map(student_ids)
         snapshot = []
         for m in active_members:
             dto = students_map.get(m.fk_student_id)

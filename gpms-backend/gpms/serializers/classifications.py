@@ -2,7 +2,6 @@
 from rest_framework import serializers
 from .base import GPMSBaseSerializer
 from gpms.models import OutputType, ProjectTrack, DifficultyLevel, TargetSector, Tag
-from gpms.services import UMSIntegrationBridge
 
 
 class OutputTypeSerializer(GPMSBaseSerializer):
@@ -19,9 +18,8 @@ class ProjectTrackSerializer(GPMSBaseSerializer):
         fields = '__all__'
 
     def get_ums_specialization_name(self, obj):
-        if obj.fk_ums_specialization_id:
-            spec_map = UMSIntegrationBridge.get_specializations_map([obj.fk_ums_specialization_id])
-            return spec_map.get(obj.fk_ums_specialization_id, {}).get('name_ar', '')
+        if obj.fk_ums_specialization_id and getattr(obj, 'fk_ums_specialization', None):
+            return obj.fk_ums_specialization.name_ar
         return ''
 
 

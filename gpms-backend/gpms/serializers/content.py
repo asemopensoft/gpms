@@ -65,8 +65,8 @@ class SystemSettingSerializer(GPMSBaseSerializer):
 
     def get_updated_by_name(self, obj):
         if obj.fk_updated_by:
-            from gpms.services import UMSIntegrationBridge
-            return UMSIntegrationBridge.format_user_name(obj.fk_updated_by)
+            from gpms.services import UMSDataService
+            return UMSDataService.format_user_name(obj.fk_updated_by)
         return ''
 
     def validate(self, data):
@@ -101,8 +101,8 @@ class ContactInquirySerializer(GPMSBaseSerializer):
 
     def get_replied_by_name(self, obj):
         if obj.fk_replied_by:
-            from gpms.services import UMSIntegrationBridge
-            return UMSIntegrationBridge.format_user_name(obj.fk_replied_by)
+            from gpms.services import UMSDataService
+            return UMSDataService.format_user_name(obj.fk_replied_by)
         return ''
 
 
@@ -120,8 +120,8 @@ class AuditLogSerializer(GPMSBaseSerializer):
 
     def get_actor_name(self, obj):
         if obj.fk_actor:
-            from gpms.services import UMSIntegrationBridge
-            return UMSIntegrationBridge.format_user_name(obj.fk_actor)
+            from gpms.services import UMSDataService
+            return UMSDataService.format_user_name(obj.fk_actor)
         if obj.fk_actor_user_id:
             return f"مستخدم #{obj.fk_actor_user_id}"
         return "النظام"

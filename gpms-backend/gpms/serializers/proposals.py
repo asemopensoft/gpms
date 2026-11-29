@@ -8,7 +8,7 @@ from gpms.models import (
     ProposalReview,
     ProposalChairDecision,
 )
-from gpms.services import UMSIntegrationBridge
+from gpms.services import UMSDataService
 
 
 def _cached_student(serializer, student_id):
@@ -16,7 +16,7 @@ def _cached_student(serializer, student_id):
         return None
     cache = serializer.context.setdefault('_students_dto_cache', {})
     if student_id not in cache:
-        cache[student_id] = UMSIntegrationBridge.get_student_by_id(student_id)
+        cache[student_id] = UMSDataService.get_student_by_id(student_id)
     return cache.get(student_id)
 
 
@@ -25,19 +25,19 @@ def _cached_employee(serializer, employee_id):
         return None
     cache = serializer.context.setdefault('_employees_dto_cache', {})
     if employee_id not in cache:
-        cache[employee_id] = UMSIntegrationBridge.get_employee_by_id(employee_id)
+        cache[employee_id] = UMSDataService.get_employee_by_id(employee_id)
     return cache.get(employee_id)
 
 
 def _cached_sections_map(serializer):
     if '_sections_map_cache' not in serializer.context:
-        serializer.context['_sections_map_cache'] = UMSIntegrationBridge.get_sections_map()
+        serializer.context['_sections_map_cache'] = UMSDataService.get_sections_map()
     return serializer.context['_sections_map_cache']
 
 
 def _cached_specs_map(serializer):
     if '_specs_map_cache' not in serializer.context:
-        serializer.context['_specs_map_cache'] = UMSIntegrationBridge.get_specializations_map()
+        serializer.context['_specs_map_cache'] = UMSDataService.get_specializations_map()
     return serializer.context['_specs_map_cache']
 
 
@@ -64,9 +64,9 @@ class StudentSuggestionSerializer(GPMSBaseSerializer):
             'reviewed_at',
         ]
         extra_kwargs = {
-            'fk_student_id': {'required': False},
-            'fk_student_batch_id': {'required': False},
-            'fk_specialization_id': {'required': False},
+            'fk_student': {'required': False},
+            'fk_student_batch': {'required': False},
+            'fk_specialization': {'required': False},
         }
 
     def get_student_name(self, obj):
@@ -78,14 +78,13 @@ class StudentSuggestionSerializer(GPMSBaseSerializer):
         return dto.academic_no if dto else str(getattr(obj, 'fk_student_id', ''))
 
     def get_specialization_name(self, obj):
-        spec_id = getattr(obj, 'fk_specialization_id', None)
-        if spec_id:
-            return _cached_specs_map(self).get(spec_id, {}).get('name_ar', '')
+        if obj.fk_specialization_id and getattr(obj, 'fk_specialization', None):
+            return obj.fk_specialization.name_ar
         return ''
 
     def get_reviewer_name(self, obj):
         if obj.fk_reviewer:
-            return UMSIntegrationBridge.format_user_name(obj.fk_reviewer)
+            return UMSDataService.format_user_name(obj.fk_reviewer)
         return ''
 
 
@@ -99,7 +98,7 @@ class ProposalReviewSerializer(GPMSBaseSerializer):
         fields = '__all__'
         read_only_fields = [
             'fk_version',
-            'fk_reviewer_employee_id',
+            'fk_reviewer_employee',
             'decision',
             'score',
             'criterion_scores',
@@ -108,8 +107,9 @@ class ProposalReviewSerializer(GPMSBaseSerializer):
         ]
 
     def get_reviewer_name(self, obj):
-        emp = _cached_employee(self, getattr(obj, 'fk_reviewer_employee_id', None))
-        return emp.full_name_ar if emp else f"المشرف الأكاديمي (#{obj.fk_reviewer_employee_id})"
+        if obj.fk_reviewer_employee_id and getattr(obj, 'fk_reviewer_employee', None):
+            return obj.fk_reviewer_employee.name_ar
+        return f"المشرف الأكاديمي (#{obj.fk_reviewer_employee_id})"
 
 
 class ProposalChairDecisionSerializer(GPMSBaseSerializer):
@@ -130,7 +130,7 @@ class ProposalChairDecisionSerializer(GPMSBaseSerializer):
 
     def get_actor_name(self, obj):
         if obj.fk_actor:
-            return UMSIntegrationBridge.format_user_name(obj.fk_actor)
+            return UMSDataService.format_user_name(obj.fk_actor)
         return 'رئيس القسم'
 
 
@@ -145,7 +145,7 @@ class ProposalVersionSerializer(GPMSBaseSerializer):
         fields = '__all__'
         read_only_fields = [
             'version_number',
-            'fk_submitted_by_id',
+            'fk_submitted_by',
             'team_snapshot',
             'submitted_at',
         ]

@@ -44,9 +44,12 @@ class ProjectTrack(SoftDeleteModel, ExIdModel):
     skills = models.JSONField(default=list, blank=True, verbose_name=_("المهارات"))
     career_paths = models.JSONField(default=list, blank=True, verbose_name=_("المسارات المهنية"))
     why_important = models.TextField(blank=True, default='', verbose_name=_("أهمية المجال"))
-    fk_ums_specialization_id = models.IntegerField(
+    fk_ums_specialization = models.ForeignKey(
+        'system_management.Specialization',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف تخصص UMS المرتبط")
+        related_name='gpms_tracks',
+        verbose_name=_("التخصص الأكاديمي (UMS)")
     )
 
     def __str__(self):
@@ -135,22 +138,22 @@ class Tag(SoftDeleteModel, ExIdModel):
 
 class ProjectTrackSpecialization(ExIdModel):
     """
-    P3: ربط M2M بين المسار والتخصصات الجامعية (UMS)
-
-    يتيح لمسار واحد خدمة تخصصات متعددة بدلاً من حقل int واحد فقط.
-    fk_ums_specialization_id → int ref إلى UMS specialization (لا FK فعلي)
+    P3: ربط M2M بين المسار والتخصصات الجامعية (system_management.Specialization)
     """
     fk_track = models.ForeignKey(
         ProjectTrack, on_delete=models.CASCADE,
         related_name='track_specializations',
         verbose_name=_("المسار")
     )
-    fk_ums_specialization_id = models.IntegerField(
-        verbose_name=_("معرف التخصص في UMS")
+    fk_ums_specialization = models.ForeignKey(
+        'system_management.Specialization',
+        on_delete=models.PROTECT,
+        related_name='gpms_track_links',
+        verbose_name=_("التخصص الأكاديمي")
     )
     specialization_name_ar = models.CharField(
         max_length=200, blank=True, default='',
-        verbose_name=_("اسم التخصص (cached من UMS)")
+        verbose_name=_("اسم التخصص")
     )
     is_primary = models.BooleanField(
         default=False,
@@ -163,11 +166,11 @@ class ProjectTrackSpecialization(ExIdModel):
         verbose_name_plural = _("ربط المسارات بالتخصصات")
         constraints = [
             models.UniqueConstraint(
-                fields=['fk_track', 'fk_ums_specialization_id'],
+                fields=['fk_track', 'fk_ums_specialization'],
                 name='unique_track_specialization',
             ),
         ]
 
     def __str__(self):
-        name = self.specialization_name_ar or f"تخصص {self.fk_ums_specialization_id}"
+        name = self.specialization_name_ar or (self.fk_ums_specialization.name_ar if self.fk_ums_specialization_id else '')
         return f"{self.fk_track.name_ar} ↔ {name}"

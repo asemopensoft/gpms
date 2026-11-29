@@ -10,7 +10,7 @@ from gpms.models import (
     TeamWithdrawalRequest,
     TeamInvitation,
 )
-from gpms.services import UMSIntegrationBridge
+from gpms.services import UMSDataService
 
 
 def _get_cached_student_dto(serializer, student_id: int):
@@ -18,7 +18,7 @@ def _get_cached_student_dto(serializer, student_id: int):
         return None
     cache = serializer.context.setdefault('_students_dto_cache', {})
     if student_id not in cache:
-        dto = UMSIntegrationBridge.get_student_by_id(student_id)
+        dto = UMSDataService.get_student_by_id(student_id)
         cache[student_id] = dto
     return cache.get(student_id)
 
@@ -28,7 +28,7 @@ def _get_cached_employee_dto(serializer, employee_id: int):
         return None
     cache = serializer.context.setdefault('_employees_dto_cache', {})
     if employee_id not in cache:
-        dto = UMSIntegrationBridge.get_employee_by_id(employee_id)
+        dto = UMSDataService.get_employee_by_id(employee_id)
         cache[employee_id] = dto
     return cache.get(employee_id)
 
@@ -41,7 +41,7 @@ def _get_current_user_student_id(serializer):
     user = getattr(request, 'user', None) if request else None
     student_id = None
     if user and getattr(user, 'is_authenticated', False):
-        dto = UMSIntegrationBridge.get_student_by_user(user)
+        dto = UMSDataService.get_student_by_user(user)
         if dto:
             student_id = dto.student_id
     serializer.context['_current_user_student_id'] = student_id
@@ -102,9 +102,12 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
     project_title = serializers.CharField(source='fk_project.title', read_only=True, default='')
     project_number = serializers.CharField(source='fk_project.number', read_only=True, default='')
     branch_name = serializers.CharField(source='fk_branch.name_ar', read_only=True, default='الجامعة')
+    fk_section_id = serializers.IntegerField(read_only=True)
     section_name = serializers.SerializerMethodField(read_only=True)
+    fk_academic_year_id = serializers.IntegerField(read_only=True)
     academic_year_name = serializers.SerializerMethodField(read_only=True)
     status_label = serializers.CharField(source='get_status_display', read_only=True)
+    fk_supervisor_employee_id = serializers.IntegerField(read_only=True)
     supervisor_name = serializers.SerializerMethodField(read_only=True)
     representative_name = serializers.SerializerMethodField(read_only=True)
     is_current_user_member = serializers.SerializerMethodField(read_only=True)
@@ -115,10 +118,10 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
         model = ProjectTeam
         fields = [
             'id', 'fk_project', 'project_title', 'project_number',
-            'fk_branch', 'branch_name', 'fk_section_id', 'section_name',
-            'fk_academic_year_id', 'academic_year_name', 'status', 'status_label',
+            'fk_branch', 'branch_name', 'fk_section', 'fk_section_id', 'section_name',
+            'fk_academic_year', 'fk_academic_year_id', 'academic_year_name', 'status', 'status_label',
             'capacity_snapshot', 'min_size_at_creation', 'active_members_count', 'is_full',
-            'fk_supervisor_employee_id', 'supervisor_name', 'representative_name',
+            'fk_supervisor_employee', 'fk_supervisor_employee_id', 'supervisor_name', 'representative_name',
             'is_current_user_member', 'is_current_user_representative', 'has_proposal',
             'requires_policy_review', 'decision_reason', 'approved_at', 'created_at',
         ]
@@ -130,20 +133,18 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
         return len(_get_active_members_from_team(obj)) >= (obj.capacity_snapshot or 0)
 
     def get_section_name(self, obj):
-        if obj.fk_section_id:
-            sec_map = UMSIntegrationBridge.get_sections_map([obj.fk_section_id])
-            return sec_map.get(obj.fk_section_id, {}).get('name_ar', f'#{obj.fk_section_id}')
+        if obj.fk_section_id and getattr(obj, 'fk_section', None):
+            return obj.fk_section.name_ar
         return _('بانتظار تحديد القسم')
 
     def get_academic_year_name(self, obj):
-        return UMSIntegrationBridge.get_academic_year_label(obj.fk_academic_year_id)
+        if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
+            return str(obj.fk_academic_year.year_m)
+        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
 
     def get_supervisor_name(self, obj):
-        if obj.fk_supervisor_employee_id:
-            emp = _get_cached_employee_dto(self, obj.fk_supervisor_employee_id)
-            if emp:
-                return emp.full_name_ar
-            return f"#{obj.fk_supervisor_employee_id}"
+        if obj.fk_supervisor_employee_id and getattr(obj, 'fk_supervisor_employee', None):
+            return obj.fk_supervisor_employee.name_ar
         return _('بانتظار التعيين')
 
     def get_representative_name(self, obj):
@@ -195,7 +196,9 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
 
     SYSTEM_LOCKED_UPDATE_FIELDS = (
         'fk_branch',
+        'fk_section',
         'fk_section_id',
+        'fk_academic_year',
         'fk_academic_year_id',
         'min_size_at_creation',
         'capacity_snapshot',
@@ -207,18 +210,18 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
         fields = '__all__'
         read_only_fields = [
             'status',
-            'fk_supervisor_employee_id',
+            'fk_supervisor_employee',
             'fk_approved_by',
             'approved_at',
             'decision_reason',
             'version',
         ]
         extra_kwargs = {
-            'fk_branch':          {'required': False},
-            'fk_section_id':      {'required': False},
-            'fk_academic_year_id':{'required': False},
+            'fk_branch':           {'required': False},
+            'fk_section':          {'required': False},
+            'fk_academic_year':    {'required': False},
             'min_size_at_creation':{'required': False},
-            'capacity_snapshot':  {'required': False},
+            'capacity_snapshot':   {'required': False},
         }
 
     def get_fields(self):
@@ -255,20 +258,18 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
         return len(_get_active_members_from_team(obj)) >= (obj.capacity_snapshot or 0)
 
     def get_section_name(self, obj):
-        if obj.fk_section_id:
-            sec_map = UMSIntegrationBridge.get_sections_map([obj.fk_section_id])
-            return sec_map.get(obj.fk_section_id, {}).get('name_ar', f'#{obj.fk_section_id}')
+        if obj.fk_section_id and getattr(obj, 'fk_section', None):
+            return obj.fk_section.name_ar
         return _('بانتظار تحديد القسم')
 
     def get_academic_year_name(self, obj):
-        return UMSIntegrationBridge.get_academic_year_label(obj.fk_academic_year_id)
+        if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
+            return str(obj.fk_academic_year.year_m)
+        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
 
     def get_supervisor_name(self, obj):
-        if obj.fk_supervisor_employee_id:
-            emp = _get_cached_employee_dto(self, obj.fk_supervisor_employee_id)
-            if emp:
-                return emp.full_name_ar
-            return f"#{obj.fk_supervisor_employee_id}"
+        if obj.fk_supervisor_employee_id and getattr(obj, 'fk_supervisor_employee', None):
+            return obj.fk_supervisor_employee.name_ar
         return _('بانتظار التعيين')
 
     def get_representative_name(self, obj):
@@ -307,9 +308,9 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
             for m in obj.members.all()
             if not m.is_deleted and m.status == 1
         ]
-        students_map = UMSIntegrationBridge.get_students_map(student_ids)
+        students_map = UMSDataService.get_students_map(student_ids)
         section_ids = sorted({dto.section_id for dto in students_map.values() if dto and dto.section_id})
-        secs_map = UMSIntegrationBridge.get_sections_map(section_ids)
+        secs_map = UMSDataService.get_sections_map(section_ids)
         return [secs_map[sid] for sid in section_ids if sid in secs_map]
 
 
@@ -321,7 +322,7 @@ class TeamDecisionLogSerializer(GPMSBaseSerializer):
     class Meta:
         model = TeamDecisionLog
         fields = '__all__'
-        read_only_fields = ['fk_team', 'decision', 'reason', 'fk_actor', 'fk_supervisor_employee_id', 'is_override']
+        read_only_fields = ['fk_team', 'decision', 'reason', 'fk_actor', 'fk_supervisor_employee', 'is_override']
 
     def get_team_label(self, obj):
         team = getattr(obj, 'fk_team', None)
@@ -332,7 +333,7 @@ class TeamDecisionLogSerializer(GPMSBaseSerializer):
 
     def get_actor_name(self, obj):
         if obj.fk_actor:
-            return UMSIntegrationBridge.format_user_name(obj.fk_actor)
+            return UMSDataService.format_user_name(obj.fk_actor)
         return 'النظام'
 
 
@@ -358,8 +359,8 @@ class TeamJoinRequestSerializer(GPMSBaseSerializer):
             'decision_reason',
         ]
         extra_kwargs = {
-            'fk_student_id': {'required': False},
-            'fk_student_batch_id': {'required': False},
+            'fk_student': {'required': False},
+            'fk_student_batch': {'required': False},
         }
 
     def _get_team_pending_queue_ids(self, team_id):
@@ -406,7 +407,7 @@ class TeamJoinRequestSerializer(GPMSBaseSerializer):
 
     def get_reviewer_name(self, obj):
         if obj.fk_reviewed_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_reviewed_by)
+            return UMSDataService.format_user_name(obj.fk_reviewed_by)
         return ''
 
 
@@ -453,7 +454,7 @@ class TeamWithdrawalRequestSerializer(GPMSBaseSerializer):
 
     def get_reviewer_name(self, obj):
         if obj.fk_reviewed_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_reviewed_by)
+            return UMSDataService.format_user_name(obj.fk_reviewed_by)
         return ''
 
 
@@ -480,7 +481,7 @@ class TeamInvitationSerializer(GPMSBaseSerializer):
 
     def get_invited_by_name(self, obj):
         if obj.fk_invited_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_invited_by)
+            return UMSDataService.format_user_name(obj.fk_invited_by)
         return ''
 
     def get_team_label(self, obj):

@@ -24,7 +24,7 @@ from gpms.choices import (
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
-from .ums_bridge import UMSIntegrationBridge
+from .ums_queries import UMSDataService
 
 
 class SupervisionService:
@@ -32,22 +32,30 @@ class SupervisionService:
 
     @classmethod
     def _require_meeting_manage_access(cls, actor_user, team: ProjectTeam) -> int:
+        emp = UMSDataService.get_employee_by_user(actor_user)
+        fallback_emp_id = team.fk_supervisor_employee_id or (emp.employee_id if emp else None)
+
         if GPMSAccessControl.is_central_actor(actor_user):
-            return team.fk_supervisor_employee_id or getattr(actor_user, 'id', 0)
+            if not fallback_emp_id:
+                raise ValidationException('يجب تعيين مشرف أكاديمي للفريق أو ارتباط المستخدم بسجل موظف قبل توثيق اجتماع الإشراف.')
+            return int(fallback_emp_id)
 
         roles = GPMSAccessControl.get_user_roles(actor_user)
         if GPMSRoleChoices.R04_UNIVERSITY_ADMIN in roles:
             allowed_branches = GPMSAccessControl.get_user_branch_ids(actor_user)
             if not allowed_branches or (team.fk_branch_id and team.fk_branch_id not in allowed_branches):
                 raise PermissionDenied('لا يمكنك إدارة اجتماعات فريق خارج نطاق جامعتك.')
-            return team.fk_supervisor_employee_id or actor_user.id
+            if not fallback_emp_id:
+                raise ValidationException('يجب تعيين مشرف أكاديمي للفريق قبل توثيق اجتماع الإشراف.')
+            return int(fallback_emp_id)
 
         if GPMSRoleChoices.R05_DEPT_HEAD in roles:
             GPMSAccessControl.require_department_head_for_section(
                 actor_user, team.fk_section_id, branch_id=team.fk_branch_id, team=team
             )
-            emp = UMSIntegrationBridge.get_employee_by_user(actor_user)
-            return team.fk_supervisor_employee_id or (emp.employee_id if emp else actor_user.id)
+            if not fallback_emp_id:
+                raise ValidationException('يجب تعيين مشرف أكاديمي للفريق قبل توثيق اجتماع الإشراف.')
+            return int(fallback_emp_id)
 
         if GPMSRoleChoices.R06_SUPERVISOR in roles:
             return GPMSAccessControl.require_assigned_supervisor(actor_user, team)

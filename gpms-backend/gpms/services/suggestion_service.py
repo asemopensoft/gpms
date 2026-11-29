@@ -31,7 +31,7 @@ from gpms.choices import (
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .eligibility_service import EligibilityService
-from .ums_bridge import UMSIntegrationBridge
+from .ums_queries import UMSDataService
 
 
 class SuggestionService:
@@ -49,14 +49,19 @@ class SuggestionService:
         """
         تقديم مقترح فكرة مشروع جديدة من طالب مؤهل أكاديمياً (WF20).
         """
-        if GPMSAccessControl.is_central_actor(actor_user) and validated_data.get('fk_student_id'):
-            student_dto = EligibilityService.require_eligible_student(int(validated_data['fk_student_id']))
+        raw_student = validated_data.pop('fk_student', None)
+        explicit_student_id = getattr(raw_student, 'id', None) or validated_data.pop('fk_student_id', None)
+        validated_data.pop('fk_student_batch', None)
+        validated_data.pop('fk_specialization', None)
+
+        if GPMSAccessControl.is_central_actor(actor_user) and explicit_student_id:
+            student_dto = EligibilityService.require_eligible_student(int(explicit_student_id))
         else:
             student_dto = EligibilityService.require_eligible_student(actor_user)
 
         validated_data['fk_student_id'] = student_dto.student_id
-        validated_data['fk_student_batch_id'] = student_dto.student_batch_id
-        validated_data['fk_specialization_id'] = student_dto.specialization_id
+        validated_data['fk_student_batch_id'] = student_dto.student_batch_id or None
+        validated_data['fk_specialization_id'] = student_dto.specialization_id or None
         validated_data['status'] = SuggestionStatusChoices.PENDING
         validated_data.pop('fk_approved_project', None)
         validated_data.pop('fk_reviewer', None)
@@ -101,7 +106,7 @@ class SuggestionService:
         """
         suggestion = StudentSuggestion.objects.select_for_update().get(pk=suggestion.pk)
 
-        student_dto = UMSIntegrationBridge.get_student_by_id(suggestion.fk_student_id)
+        student_dto = UMSDataService.get_student_by_id(suggestion.fk_student_id)
         if not GPMSAccessControl.is_central_actor(actor_user):
             GPMSAccessControl.require_roles(
                 actor_user,
@@ -275,7 +280,7 @@ class SuggestionService:
                 raise PermissionDenied('لا يمكنك تعديل أو إعادة إرسال فكرة طالب آخر.')
             branch_id = student_dto.branch_id
         else:
-            dto = UMSIntegrationBridge.get_student_by_id(suggestion.fk_student_id)
+            dto = UMSDataService.get_student_by_id(suggestion.fk_student_id)
             branch_id = dto.branch_id if dto else None
 
         if suggestion.status != SuggestionStatusChoices.CHANGES_REQUESTED:

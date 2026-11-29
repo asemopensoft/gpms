@@ -17,7 +17,7 @@ from gpms.serializers import (
     TeamGradeRecordSerializer,
     StudentIndividualGradeSerializer,
 )
-from gpms.services import GradingService, UMSIntegrationBridge
+from gpms.services import GradingService, UMSDataService
 
 
 class GradeSchemeMVS(GPMSScopedMVS):
@@ -77,7 +77,7 @@ class TeamGradeRecordMVS(GPMSScopedMVS):
 
         if GPMSAccessControl.is_student_user(user):
             # الطالب يرى سجل درجات فريقه فقط وبعد اعتماده رسمياً (RATIFIED)
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -87,7 +87,7 @@ class TeamGradeRecordMVS(GPMSScopedMVS):
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id).distinct()
@@ -218,7 +218,7 @@ class StudentIndividualGradeMVS(GPMSScopedMVS):
 
         if GPMSAccessControl.is_student_user(user):
             # عزل صارم: الطالب يرى درجته الفردية فقط وبعد اعتماد سجل الفريق (RATIFIED)
-            s_dto = UMSIntegrationBridge.get_student_by_user(user)
+            s_dto = UMSDataService.get_student_by_user(user)
             if not s_dto:
                 return qs.none()
             return qs.filter(
@@ -227,7 +227,7 @@ class StudentIndividualGradeMVS(GPMSScopedMVS):
             )
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(fk_team_grade__fk_team__fk_supervisor_employee_id=emp.employee_id)

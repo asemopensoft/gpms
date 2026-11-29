@@ -39,7 +39,7 @@ from gpms.models import (
     StudentIndividualGrade,
 )
 from gpms.permissions import GPMSAccessControl
-from gpms.services import SettingsService, UMSIntegrationBridge
+from gpms.services import SettingsService, UMSDataService
 
 
 REPORT_ALLOWED_ROLES = [
@@ -84,7 +84,7 @@ def _resolve_report_scope(request):
 
     if not is_central:
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSIntegrationBridge.get_employee_by_user(user)
+            emp = UMSDataService.get_employee_by_user(user)
             supervisor_emp_id = emp.employee_id if emp else -1
         elif GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
             headed_sections = GPMSAccessControl.get_chair_section_ids(user) or [-1]
@@ -152,7 +152,7 @@ def _build_report_data(scope):
     active_org_id = scope['active_org_id']
     branch_ids = scope['branch_ids']
     max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
-    supervisor_counts = UMSIntegrationBridge.get_supervisor_active_team_counts()
+    supervisor_counts = UMSDataService.get_supervisor_active_team_counts()
 
     active_student_ids = set(
         TeamMember.objects.filter(
@@ -164,7 +164,7 @@ def _build_report_data(scope):
 
     unassigned_students = []
     if scope['supervisor_emp_id'] is None:
-        all_eligible_students = UMSIntegrationBridge.list_students(
+        all_eligible_students = UMSDataService.list_students(
             branch_ids=branch_ids,
             eligible_only=True,
             limit=None,
@@ -186,7 +186,7 @@ def _build_report_data(scope):
                 })
 
     supervisor_workload = []
-    all_supervisors = UMSIntegrationBridge.list_supervisors(
+    all_supervisors = UMSDataService.list_supervisors(
         branch_ids=branch_ids,
         limit=None,
     )
@@ -243,7 +243,7 @@ def _build_report_data(scope):
         ).select_related('fk_yearly_roadmap')
     )
 
-    sup_map = UMSIntegrationBridge.get_employees_map(
+    sup_map = UMSDataService.get_employees_map(
         [t.fk_supervisor_employee_id for t in active_teams if t.fk_supervisor_employee_id]
     )
     delayed_or_at_risk_teams = []
@@ -362,7 +362,7 @@ class GPMSReportsExportCSVAPIView(APIView):
         if report_type == 'teams':
             writer.writerow(['رقم الفريق', 'المشروع', 'الجامعة/الفرع', 'الحالة', 'المشرف الأكاديمي', 'الأعضاء النشطون', 'السعة'])
             for t in querysets['teams']:
-                sup = UMSIntegrationBridge.get_employee_by_id(t.fk_supervisor_employee_id) if t.fk_supervisor_employee_id else None
+                sup = UMSDataService.get_employee_by_id(t.fk_supervisor_employee_id) if t.fk_supervisor_employee_id else None
                 writer.writerow([
                     t.id,
                     t.fk_project.title if t.fk_project else '',
@@ -406,7 +406,7 @@ class GPMSReportsExportCSVAPIView(APIView):
                 'الدرجة النهائية', 'التقدير', 'الحالة', 'اعتماد السجل'
             ])
             for sg in querysets['student_grades']:
-                stu = UMSIntegrationBridge.get_student_by_id(sg.fk_student_id)
+                stu = UMSDataService.get_student_by_id(sg.fk_student_id)
                 tg = sg.fk_team_grade
                 writer.writerow([
                     tg.fk_team_id,

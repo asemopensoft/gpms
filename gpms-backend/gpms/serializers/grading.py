@@ -3,7 +3,7 @@ from decimal import Decimal
 from rest_framework import serializers
 from .base import GPMSBaseSerializer
 from gpms.models import GradeScheme, TeamGradeRecord, StudentIndividualGrade
-from gpms.services import GradingService, UMSIntegrationBridge
+from gpms.services import GradingService, UMSDataService
 
 
 class GradeSchemeSerializer(GPMSBaseSerializer):
@@ -42,11 +42,11 @@ class StudentIndividualGradeSerializer(GPMSBaseSerializer):
         read_only_fields = ['final_score', 'letter_grade', 'is_passed']
 
     def get_student_name(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(obj.fk_student_id)
+        dto = UMSDataService.get_student_by_id(obj.fk_student_id)
         return dto.full_name_ar if dto else f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = UMSIntegrationBridge.get_student_by_id(obj.fk_student_id)
+        dto = UMSDataService.get_student_by_id(obj.fk_student_id)
         return dto.academic_no if dto else str(obj.fk_student_id)
 
 
@@ -88,7 +88,7 @@ class TeamGradeRecordSerializer(GPMSBaseSerializer):
 
     def get_ratified_by_name(self, obj):
         if obj.fk_ratified_by:
-            return UMSIntegrationBridge.format_user_name(obj.fk_ratified_by)
+            return UMSDataService.format_user_name(obj.fk_ratified_by)
         return ''
 
     def get_student_grades(self, obj):

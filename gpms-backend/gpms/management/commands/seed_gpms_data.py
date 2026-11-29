@@ -45,21 +45,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.NOTICE("════════════════════════════════════════════════════════════"))
 
         with transaction.atomic():
-            # 1. زراعة أنواع المستخدمين (UserTypes)
-            System.objects.using('screen').update_or_create(
-                id=1,
-                defaults={
-                    'name_ar': 'نظام إدارة المشاريع البحثية والتخرج',
-                    'name_en': 'GPMS System',
-                    'description': 'منظومة إدارة وتنسيق مشاريع التخرج والبحوث العلمية',
-                    'is_main': True,
-                    'icon': 'mdi-school',
-                    'for_company': True,
-                    'for_college': True,
-                    'for_admin': True,
-                    'order': 1,
-                }
-            )
+            # 1. التأكد من أنواع المستخدمين (بدون المساس بنظام #1 في UMS)
             user_type_model = User._meta.get_field('fk_user_type').related_model
             user_types_data = [
                 {"id": 1, "name_ar": "عام", "name_en": "public", "description": "نوع مستخدم عام"},
@@ -436,39 +422,53 @@ class Command(BaseCommand):
                 )
             self.stdout.write(self.style.SUCCESS("✓ تم إنشاء الخارطة الإرشادية بمراحلها الخمس"))
 
-            # 8. فريق تجريبي نشط + مقترح معتمد (QA-013: استخدام معرفات فعلية وملف PDF صالح)
+            # 8. فريق تجريبي نشط + مقترح معتمد باستخدام مفاتيح UMS الحقيقية مباشرةً
             from django.core.files.base import ContentFile
-            from gpms.services import ProposalService, SettingsService
-            current_year_id = SettingsService.get_current_academic_year_id(branch_id=college.id)
+            from django.core.management import call_command
+            from system_management.models.AcademicYear import AcademicYear
+            from system_management.models.Section import Section
+            from employee_affairs.models.Employee import Employee
+            from student_affairs.models.Student import Student
+            from student_affairs.models.StudentBatch import StudentBatch
+            from gpms.services import ProposalService
+
+            if not AcademicYear.objects.filter(is_deleted=False).exists() or not Student.objects.filter(is_deleted=False).exists():
+                call_command('seed_ums_local_environment')
+
+            current_year = AcademicYear.objects.filter(is_cournt=True, is_deleted=False).first() or AcademicYear.objects.filter(is_deleted=False).order_by('-id').first()
+            default_section = Section.objects.filter(is_deleted=False).order_by('id').first()
+            sup_emp = Employee.objects.filter(fk_user=created_users["supervisor"], is_deleted=False).first()
+            lead_stu = Student.objects.filter(fk_user=created_users["student_lead"], is_deleted=False).first()
+            omar_stu = Student.objects.filter(fk_user=created_users["student_omar"], is_deleted=False).first()
+            sara_stu = Student.objects.filter(fk_user=created_users["student_sara"], is_deleted=False).first()
+
             sample_project = seeded_projects[0]
             team, _ = ProjectTeam.objects.get_or_create(
                 fk_project=sample_project,
                 fk_branch=college,
                 defaults={
-                    "fk_academic_year_id": current_year_id,
-                    "fk_section_id": 101,
+                    "fk_academic_year": current_year,
+                    "fk_section": default_section,
                     "min_size_at_creation": 3,
                     "capacity_snapshot": 5,
                     "status": TeamStatusChoices.APPROVED,
                     "fk_approved_by": created_users["chair"],
-                    "fk_supervisor_employee_id": created_users["supervisor"].id,
+                    "fk_supervisor_employee": sup_emp,
                     "approved_at": timezone.now(),
                     "decision_reason": "فريق مكتمل ومستوفٍ للشروط ومؤهل لبدء المشروع.",
                 }
             )
 
-            # إضافة أعضاء الفريق بمعرفات المستخدمين الفعلية (وليس أرقاماً وهمية)
-            members_info = [
-                (created_users["student_lead"].id, True),
-                (created_users["student_omar"].id, False),
-                (created_users["student_sara"].id, False),
-            ]
-            for s_id, is_rep in members_info:
+            # إضافة أعضاء الفريق بعلاقات ForeignKey مباشرة على student_affairs.Student و StudentBatch
+            for stu_obj, is_rep in [(lead_stu, True), (omar_stu, False), (sara_stu, False)]:
+                if not stu_obj:
+                    continue
+                sb_obj = StudentBatch.objects.filter(fk_student=stu_obj, is_current=True, is_deleted=False).first()
                 TeamMember.objects.update_or_create(
                     fk_team=team,
-                    fk_student_id=s_id,
+                    fk_student=stu_obj,
                     defaults={
-                        "fk_student_batch_id": (current_year_id * 100) + s_id,
+                        "fk_student_batch": sb_obj,
                         "status": MemberStatusChoices.ACTIVE,
                         "is_representative": is_rep,
                     }
@@ -484,22 +484,23 @@ class Command(BaseCommand):
                 }
             )
 
-            pv, _ = ProposalVersion.objects.get_or_create(
-                fk_proposal=prop,
-                version_number=1,
-                defaults={
-                    "fk_submitted_by_id": created_users["student_lead"].id,
-                    "problem_statement": "الحاجة الماسة لتسريع تشخيص صور الأشعة الصدرية وتخفيف العبء عن الأطباء بالمستشفيات العامة.",
-                    "proposed_solution": "نموذج رؤية حاسوبية عالي الدقة مبني على الشبكات الالتفافية و Transformers مع واجهة طبيب سهلة.",
-                    "methodology": "منهجية Agile Scrum موزعة على أربعة سبرنتات للتدريب والربط.",
-                    "technologies": ["PyTorch", "FastAPI", "Vue.js", "PostgreSQL"],
-                    "work_plan": "شهرين لإعداد البيانات وتدريب النموذج وشهرين لبناء الواجهة وربط النظام.",
-                    "team_snapshot": ProposalService.build_team_snapshot(team),
-                }
-            )
-            if not pv.file:
-                pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
-                pv.file.save("seed_proposal_v1.pdf", ContentFile(pdf_bytes), save=True)
+            if lead_stu:
+                pv, _ = ProposalVersion.objects.get_or_create(
+                    fk_proposal=prop,
+                    version_number=1,
+                    defaults={
+                        "fk_submitted_by": lead_stu,
+                        "problem_statement": "الحاجة الماسة لتسريع تشخيص صور الأشعة الصدرية وتخفيف العبء عن الأطباء بالمستشفيات العامة.",
+                        "proposed_solution": "نموذج رؤية حاسوبية عالي الدقة مبني على الشبكات الالتفافية و Transformers مع واجهة طبيب سهلة.",
+                        "methodology": "منهجية Agile Scrum موزعة على أربعة سبرنتات للتدريب والربط.",
+                        "technologies": ["PyTorch", "FastAPI", "Vue.js", "PostgreSQL"],
+                        "work_plan": "شهرين لإعداد البيانات وتدريب النموذج وشهرين لبناء الواجهة وربط النظام.",
+                        "team_snapshot": ProposalService.build_team_snapshot(team),
+                    }
+                )
+                if not pv.file:
+                    pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+                    pv.file.save("seed_proposal_v1.pdf", ContentFile(pdf_bytes), save=True)
             self.stdout.write(self.style.SUCCESS(f"✓ تم إنشاء فريق تجريبي متكامل (#{team.id}) ومقترح مشروع معتمد"))
 
             # 9. أسئلة شائعة وإعدادات النظام (FAQs & System Settings)

@@ -62,9 +62,12 @@ class DefenseCommitteeMember(SoftDeleteModel, ExIdModel):
         related_name='members',
         verbose_name=_("لجنة المناقشة"),
     )
-    fk_employee_id = models.IntegerField(
+    fk_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.PROTECT,
         null=True, blank=True,
-        verbose_name=_("معرف عضو هيئة التدريس"),
+        related_name='gpms_defense_memberships',
+        verbose_name=_("عضو هيئة التدريس"),
     )
     external_name = models.CharField(
         max_length=255, blank=True, default='',
@@ -91,12 +94,12 @@ class DefenseCommitteeMember(SoftDeleteModel, ExIdModel):
         ordering = ['role', 'id']
         indexes = [
             models.Index(fields=['fk_committee', 'role']),
-            models.Index(fields=['fk_employee_id']),
+            models.Index(fields=['fk_employee']),
         ]
         constraints = [
             UniqueConstraint(
-                fields=['fk_committee', 'fk_employee_id'],
-                condition=Q(fk_employee_id__isnull=False, is_deleted=False),
+                fields=['fk_committee', 'fk_employee'],
+                condition=Q(fk_employee__isnull=False, is_deleted=False),
                 name='unique_employee_per_defense_committee',
             ),
         ]

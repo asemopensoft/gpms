@@ -1,6 +1,6 @@
 """
 gpms/models/proposals.py
-موديلات الاقتراحات والبروبوزل
+موديلات الاقتراحات والبروبوزل — مرتبطة مباشرة بجداول نظام الجامعات (UMS)
 """
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
@@ -15,15 +15,24 @@ from gpms.choices.choices import ProposalStatusChoices, DecisionChoices, Suggest
 
 class StudentSuggestion(SoftDeleteModel, ExIdModel):
     """اقتراح فكرة مشروع من طالب (WF20 / BR39)"""
-    fk_student_id = models.IntegerField(
-        verbose_name=_("معرف الطالب مقدم الفكرة")
+    fk_student = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_suggestions',
+        verbose_name=_("الطالب مقدم الفكرة")
     )
-    fk_student_batch_id = models.IntegerField(
-        verbose_name=_("معرف السجل الأكاديمي")
+    fk_student_batch = models.ForeignKey(
+        'student_affairs.StudentBatch',
+        on_delete=models.PROTECT,
+        related_name='gpms_suggestions',
+        verbose_name=_("السجل الأكاديمي")
     )
-    fk_specialization_id = models.IntegerField(
+    fk_specialization = models.ForeignKey(
+        'system_management.Specialization',
+        on_delete=models.SET_NULL,
         null=True, blank=True,
-        verbose_name=_("معرف التخصص")
+        related_name='gpms_suggestions',
+        verbose_name=_("التخصص")
     )
 
     fk_output_type = models.ForeignKey(
@@ -109,8 +118,11 @@ class ProposalVersion(SoftDeleteModel, ExIdModel):
         validators=[MinValueValidator(1)],
         verbose_name=_("رقم النسخة")
     )
-    fk_submitted_by_id = models.IntegerField(
-        verbose_name=_("معرف الطالب مقدم النسخة")
+    fk_submitted_by = models.ForeignKey(
+        'student_affairs.Student',
+        on_delete=models.PROTECT,
+        related_name='gpms_proposal_versions',
+        verbose_name=_("الطالب مقدم النسخة")
     )
 
     # محتوى النسخة
@@ -154,8 +166,11 @@ class ProposalReview(SoftDeleteModel, ExIdModel):
         null=True, blank=True,
         related_name='reviews', verbose_name=_("مجموعة المعايير")
     )
-    fk_reviewer_employee_id = models.IntegerField(
-        verbose_name=_("معرف المشرف المراجع")
+    fk_reviewer_employee = models.ForeignKey(
+        'employee_affairs.Employee',
+        on_delete=models.PROTECT,
+        related_name='gpms_proposal_reviews',
+        verbose_name=_("المشرف المراجع")
     )
 
     decision = models.PositiveSmallIntegerField(

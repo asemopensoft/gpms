@@ -1,16 +1,16 @@
 """
 gpms/tests/test_phase1_integration_readiness.py
 
-اختبارات آلية شاملة للتحقق من جاهزية المرحلة الأولى للدمج في نظام الجامعات (UMS)
+اختبارات آلية شاملة للتحقق من جاهزية الدمج الأصلي لنظام GPMS داخل نظام الجامعات (UMS)
 والمزامنة مع بوابة الطالب والمشرف (Portal):
 1. عزل الجامعات المتعددة ومنع تصعيد صلاحية `is_manager` لمدراء الجامعات.
 2. قصر توسيع الفروع على الأبناء للأسفل (BFS) دون تسريب للأعلى.
 3. قراءة ترويسات المؤسسة (`X-Organization-ExId`, `X-Organization-User-Id`) على OpenSoftCoreV41 4.1.0.
 4. عزل قوائم `UMSLookupsAPIView` ضمن نطاق الجامعة.
-5. توافق `ums_bridge.py` مع PostgreSQL وجداول UMS الفعلية (`employee_affairs_employee`, `is_cournt`, `academic_no`).
+5. استعلامات Django ORM المباشرة عبر `UMSDataService` وعلاقات ForeignKey الحقيقية نحو جداول UMS (بدون `ums_bridge.py` وبدون Raw SQL).
 6. وجود `ex_id` في جميع موديلات GPMS الـ 52.
 7. تشغيل أمر `seed_gpms_screens` بتكرارية آمنة (`--target=all` و`--target=portal`) دون المساس بأنظمة أخرى.
-8. سلامة مصانع `gate_sync` في `gpms/sync_factories.py` (تغطية الـ 52 موديلاً، الترتيب الطوبولوجي، مسارات `branch_field`، وتسلسل `ex_id`).
+8. سلامة مصانع `gate_sync` في `gpms/sync_factories.py` (تغطية الـ 52 موديلاً، الترتيب الطوبولوجي، مسارات `branch_field`، وتسلسل `ex_id` لعلاقات UMS المباشرة).
 """
 from io import StringIO
 from pathlib import Path
@@ -19,7 +19,7 @@ import uuid
 from django.apps import apps
 from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
-from django.db import connection, models
+from django.db import models
 from django.test import TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -41,11 +41,19 @@ from gpms.models import (
     SystemSetting,
 )
 from gpms.permissions import GPMSAccessControl
-from gpms.services import SettingsService, UMSIntegrationBridge
+from gpms.services import SettingsService, UMSDataService
 from gpms.sync_factories import (
     UMS_ONLY_MODELS,
     build_gpms_sync_serializer,
     get_gpms_sync_models,
+)
+from gpms.tests.ums_fixtures import (
+    create_ums_academic_year,
+    create_ums_batch_level,
+    create_ums_employee,
+    create_ums_foundation,
+    create_ums_section_and_spec,
+    create_ums_student,
 )
 
 _TEST_PW_HASH = make_password('Test@123456')
@@ -175,17 +183,18 @@ class Phase1IsolationAndHeadersTest(TestCase):
             problem='مشكلة',
             publication_status=PublicationStatusChoices.PUBLISHED,
         )
+        cls.ay = create_ums_academic_year('2026-2027', is_cournt=True)
         cls.team_a = ProjectTeam.objects.create(
             fk_project=cls.project,
             fk_branch=cls.college_a,
-            fk_academic_year_id=1,
+            fk_academic_year=cls.ay,
             min_size_at_creation=2,
             capacity_snapshot=4,
         )
         cls.team_b = ProjectTeam.objects.create(
             fk_project=cls.project,
             fk_branch=cls.uni_b,
-            fk_academic_year_id=1,
+            fk_academic_year=cls.ay,
             min_size_at_creation=2,
             capacity_snapshot=4,
         )
@@ -295,7 +304,7 @@ class Phase1IsolationAndHeadersTest(TestCase):
         self.assertIn(self.uni_b.id, branch_ids_super)
 
 
-class Phase1UMSBridgePostgreSQLSchemaTest(TestCase):
+class Phase1NativeUMSORMIntegrationTest(TestCase):
     databases = '__all__'
 
     def setUp(self):
@@ -326,153 +335,97 @@ class Phase1UMSBridgePostgreSQLSchemaTest(TestCase):
             fk_organization=self.org,
         )
 
-    def test_ums_bridge_contains_no_sqlite_only_boolean_literals(self):
-        bridge_path = Path(__file__).resolve().parents[1] / 'services' / 'ums_bridge.py'
-        source = bridge_path.read_text(encoding='utf-8')
-        self.assertNotIn('is_deleted = 0', source)
-        self.assertNotIn('is_current = 1', source)
+    def test_no_ums_bridge_or_raw_sql_remains_in_gpms_services(self):
+        services_dir = Path(__file__).resolve().parents[1] / 'services'
+        self.assertFalse((services_dir / 'ums_bridge.py').exists())
+        queries_source = (services_dir / 'ums_queries.py').read_text(encoding='utf-8')
+        self.assertNotIn('connection.cursor', queries_source)
+        self.assertNotIn('SELECT ', queries_source)
+        sync_source = (Path(__file__).resolve().parents[1] / 'sync_factories.py').read_text(encoding='utf-8')
+        self.assertNotIn('connection.cursor', sync_source)
+        self.assertNotIn('SELECT ', sync_source)
 
-    def test_ums_bridge_reads_real_ums_employee_student_and_academic_year_schemas(self):
-        created_tables = [
-            'employee_affairs_department',
-            'employee_affairs_employee',
-            'system_management_academicyear',
-            'system_management_section',
-            'system_management_specialization',
-            'academic_affairs_batch',
-            'student_affairs_student',
-            'student_affairs_studentbatch',
-        ]
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS employee_affairs_department '
-                    '(id INTEGER PRIMARY KEY, fk_organization_id INTEGER, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS employee_affairs_employee '
-                    '(id INTEGER PRIMARY KEY, fk_user_id INTEGER, name_ar VARCHAR(200), '
-                    'fk_department_id INTEGER, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS system_management_academicyear '
-                    '(id INTEGER PRIMARY KEY, name_ar VARCHAR(100), name_en VARCHAR(100), '
-                    'is_cournt BOOLEAN DEFAULT FALSE, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS system_management_section '
-                    '(id INTEGER PRIMARY KEY, name_ar VARCHAR(150), name_en VARCHAR(150), '
-                    'section_code VARCHAR(20), fk_college_id INTEGER, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS system_management_specialization '
-                    '(id INTEGER PRIMARY KEY, name_ar VARCHAR(150), name_en VARCHAR(150), '
-                    'specialization_code VARCHAR(20), fk_section_id INTEGER, fk_college_id INTEGER, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS academic_affairs_batch '
-                    '(id INTEGER PRIMARY KEY, fk_specialization_id INTEGER, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS student_affairs_student '
-                    '(id INTEGER PRIMARY KEY, fk_user_id INTEGER, full_name_ar VARCHAR(200), '
-                    'academice_no VARCHAR(50), fk_coordinations_specialization_id INTEGER, '
-                    'study_type INTEGER, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
-                cursor.execute(
-                    'CREATE TABLE IF NOT EXISTS student_affairs_studentbatch '
-                    '(id INTEGER PRIMARY KEY, fk_student_id INTEGER, fk_batch_id INTEGER, '
-                    'fk_branch_id INTEGER, fk_academic_year_id INTEGER, student_status INTEGER, '
-                    'fk_current_level_id INTEGER, academic_no VARCHAR(50), '
-                    'is_current BOOLEAN DEFAULT TRUE, is_deleted BOOLEAN DEFAULT FALSE)'
-                )
+    def test_ums_data_service_reads_real_ums_models_via_django_orm(self):
+        from system_management.models.Section import Section
 
-                cursor.execute(
-                    'INSERT INTO employee_affairs_department (id, fk_organization_id, is_deleted) VALUES (701, %s, FALSE)',
-                    [self.org.id],
-                )
-                cursor.execute(
-                    'INSERT INTO employee_affairs_employee (id, fk_user_id, name_ar, fk_department_id, is_deleted) '
-                    'VALUES (801, %s, %s, 701, FALSE)',
-                    [self.emp_user.id, 'د. فهد الحقيقي'],
-                )
-                cursor.execute(
-                    'INSERT INTO system_management_academicyear (id, name_ar, name_en, is_cournt, is_deleted) '
-                    'VALUES (2025, %s, %s, FALSE, FALSE), (2026, %s, %s, TRUE, FALSE)',
-                    ['2025/2026', '2025/2026', '2026/2027', '2026/2027'],
-                )
-                cursor.execute(
-                    'INSERT INTO system_management_section (id, name_ar, name_en, section_code, fk_college_id, is_deleted) '
-                    'VALUES (901, %s, %s, %s, %s, FALSE)',
-                    ['قسم هندسة البرمجيات', 'Software Engineering Dept', 'SE', self.org.id],
-                )
-                cursor.execute(
-                    'INSERT INTO system_management_specialization '
-                    '(id, name_ar, name_en, specialization_code, fk_section_id, fk_college_id, is_deleted) '
-                    'VALUES (951, %s, %s, %s, 901, %s, FALSE)',
-                    ['هندسة برمجيات', 'Software Engineering', 'SE01', self.org.id],
-                )
-                cursor.execute(
-                    'INSERT INTO academic_affairs_batch (id, fk_specialization_id, is_deleted) VALUES (961, 951, FALSE)'
-                )
-                cursor.execute(
-                    'INSERT INTO student_affairs_student (id, fk_user_id, full_name_ar, academice_no, study_type, is_deleted) '
-                    'VALUES (971, %s, %s, %s, 1, FALSE)',
-                    [self.stu_user.id, 'سالم الحقيقي', 'OLD-000'],
-                )
-                cursor.execute(
-                    'INSERT INTO student_affairs_studentbatch '
-                    '(id, fk_student_id, fk_batch_id, fk_branch_id, fk_academic_year_id, student_status, fk_current_level_id, academic_no, is_current, is_deleted) '
-                    'VALUES (981, 971, 961, %s, 2026, 2, 4, %s, TRUE, FALSE)',
-                    [self.org.id, '2026-REAL-01'],
-                )
+        ay_old = create_ums_academic_year('2025-2026', is_cournt=False)
+        ay_cur = create_ums_academic_year('2026-2027', is_cournt=True)
+        foundation = create_ums_foundation(self.org)
+        section, spec = create_ums_section_and_spec(
+            self.org,
+            foundation,
+            section_name='قسم هندسة البرمجيات',
+            spec_name='هندسة برمجيات',
+            code='SE',
+        )
+        batch, lvl, sem = create_ums_batch_level(spec, ay_cur, level_no=4)
+        emp, _dept = create_ums_employee(
+            self.emp_user,
+            self.org,
+            name_ar='د. فهد الحقيقي',
+            dept_name='قسم هندسة البرمجيات',
+            is_faculty=True,
+        )
+        stu, sb = create_ums_student(
+            self.stu_user,
+            self.org,
+            foundation,
+            spec,
+            batch,
+            lvl,
+            sem,
+            ay_cur,
+            full_name_ar='سالم الحقيقي',
+            academic_no='2026-REAL-01',
+        )
 
-            # 1. Real UMS employee schema (name_ar + fk_department_id -> fk_organization_id)
-            emp_dto = UMSIntegrationBridge.get_employee_by_user(self.emp_user)
-            self.assertIsNotNone(emp_dto)
-            self.assertEqual(emp_dto.employee_id, 801)
-            self.assertEqual(emp_dto.full_name_ar, 'د. فهد الحقيقي')
-            self.assertEqual(emp_dto.branch_id, self.org.id)
+        # 1. Real UMS employee ORM (name_ar + fk_department__fk_organization)
+        emp_dto = UMSDataService.get_employee_by_user(self.emp_user)
+        self.assertIsNotNone(emp_dto)
+        self.assertEqual(emp_dto.employee_id, emp.id)
+        self.assertEqual(emp_dto.full_name_ar, 'د. فهد الحقيقي')
+        self.assertEqual(emp_dto.branch_id, self.org.id)
+        self.assertTrue(emp_dto.is_supervisor_eligible)
 
-            # 2. Real UMS current academic year (`is_cournt = TRUE`) + SettingsService fallback
-            self.assertEqual(UMSIntegrationBridge.get_current_academic_year_from_ums(), 2026)
-            SystemSetting.objects.filter(key='current_academic_year_id').delete()
-            self.assertEqual(SettingsService.get_current_academic_year_id(), 2026)
+        # 2. Real UMS current academic year (`is_cournt=True`) + SettingsService resolution
+        self.assertEqual(UMSDataService.get_current_academic_year_id(), ay_cur.id)
+        self.assertNotEqual(ay_old.id, ay_cur.id)
+        SystemSetting.objects.filter(key__in=['CURRENT_ACADEMIC_YEAR_ID', 'current_academic_year_id']).delete()
+        self.assertEqual(SettingsService.get_current_academic_year_id(), ay_cur.id)
 
-            # 3. Real UMS sections/specializations do NOT leak DEFAULT_* placeholders
-            sections = UMSIntegrationBridge.get_sections_map()
-            self.assertEqual(list(sections.keys()), [901])
-            specs = UMSIntegrationBridge.get_specializations_map()
-            self.assertEqual(list(specs.keys()), [951])
+        # 3. Real UMS sections/specializations (zero hardcoded placeholders)
+        sections = UMSDataService.get_sections_map(branch_ids=[self.org.id])
+        self.assertIn(section.id, sections)
+        self.assertEqual(sections[section.id]['name_ar'], 'قسم هندسة البرمجيات')
+        specs = UMSDataService.get_specializations_map(branch_ids=[self.org.id])
+        self.assertIn(spec.id, specs)
+        self.assertEqual(specs[spec.id]['name_ar'], 'هندسة برمجيات')
 
-            # 4. Real UMS student schema (`sb.academic_no`, `academic_affairs_batch.fk_specialization_id`)
-            stu_dto = UMSIntegrationBridge.get_student_by_user(self.stu_user)
-            self.assertIsNotNone(stu_dto)
-            self.assertEqual(stu_dto.student_id, 971)
-            self.assertEqual(stu_dto.academic_no, '2026-REAL-01')
-            self.assertEqual(stu_dto.specialization_id, 951)
-            self.assertEqual(stu_dto.section_id, 901)
-            self.assertEqual(stu_dto.college_id, self.org.id)
+        # 4. Real UMS student ORM (`Student` + `StudentBatch` + `Batch` -> `Specialization` -> `Section`)
+        stu_dto = UMSDataService.get_student_by_user(self.stu_user)
+        self.assertIsNotNone(stu_dto)
+        self.assertEqual(stu_dto.student_id, stu.id)
+        self.assertEqual(stu_dto.student_batch_id, sb.id)
+        self.assertEqual(stu_dto.academic_no, '2026-REAL-01')
+        self.assertEqual(stu_dto.specialization_id, spec.id)
+        self.assertEqual(stu_dto.section_id, section.id)
+        self.assertEqual(stu_dto.college_id, foundation['college'].id)
+        self.assertEqual(stu_dto.level_number, 4)
 
-            # 5. Bulk list_students / list_supervisors / get_levels_list (Zero N+1 & Zero hardcoded fallback)
-            listed_students = UMSIntegrationBridge.list_students(branch_ids=[self.org.id])
-            self.assertEqual([s.student_id for s in listed_students], [971])
-            self.assertEqual(listed_students[0].specialization_name, 'هندسة برمجيات')
-            self.assertEqual(listed_students[0].section_name, 'قسم هندسة البرمجيات')
-            self.assertEqual(UMSIntegrationBridge.get_students_map([971])[971].academic_no, '2026-REAL-01')
+        # 5. Bulk list_students / get_students_map / get_levels_list
+        listed_students = UMSDataService.list_students(branch_ids=[self.org.id])
+        self.assertEqual([s.student_id for s in listed_students], [stu.id])
+        self.assertEqual(listed_students[0].specialization_name, 'هندسة برمجيات')
+        self.assertEqual(listed_students[0].section_name, 'قسم هندسة البرمجيات')
+        self.assertEqual(UMSDataService.get_students_map([stu.id])[stu.id].academic_no, '2026-REAL-01')
 
-            levels = UMSIntegrationBridge.get_levels_list(branch_ids=[self.org.id])
-            self.assertTrue(len(levels) >= 4)
-            self.assertEqual(levels[0]['level_number'], 1)
+        levels = UMSDataService.get_levels_list(branch_ids=[self.org.id])
+        self.assertTrue(len(levels) >= 4)
+        self.assertEqual(levels[0]['level_number'], 1)
 
-            # Ensure empty UMS table does NOT leak hardcoded DEFAULT_SECTIONS (101/102/103)
-            with connection.cursor() as cursor:
-                cursor.execute('DELETE FROM system_management_section')
-            self.assertEqual(UMSIntegrationBridge.get_sections_map(), {})
-        finally:
-            with connection.cursor() as cursor:
-                for tbl in reversed(created_tables):
-                    cursor.execute(f'DROP TABLE IF EXISTS {tbl}')
+        # Ensure empty sections table returns {} without hardcoded fallback
+        Section.objects.filter(id=section.id).update(is_deleted=True)
+        self.assertEqual(UMSDataService.get_sections_map(branch_ids=[self.org.id]), {})
 
 
 class Phase1ExIdSeederAndSyncFactoriesTest(TestCase):
@@ -632,12 +585,16 @@ class Phase1ExIdSeederAndSyncFactoriesTest(TestCase):
             type_of_main_system=TypeOfMainSystemChoices.UNIVERSITY,
             branch_no='P1-SYNC',
         )
+        ay = create_ums_academic_year('2026-2027', is_cournt=True)
+        foundation = create_ums_foundation(org)
+        section, spec = create_ums_section_and_spec(org, foundation, section_name='قسم الحاسوب', spec_name='علوم حاسوب', code='SY')
+
         ot = OutputType.objects.create(name_ar='مخرج مزامنة', code_prefix='SYN')
-        track = ProjectTrack.objects.create(name_ar='مسار مزامنة')
+        track = ProjectTrack.objects.create(name_ar='مسار مزامنة', fk_ums_specialization=spec)
         pts = ProjectTrackSpecialization.objects.create(
             fk_track=track,
-            fk_ums_specialization_id=42,
-            specialization_name_ar='علوم حاسوب',
+            fk_ums_specialization=spec,
+            specialization_name_ar=spec.name_ar,
         )
         proj = SuggestedProject.objects.create(
             number='SYN-001',
@@ -650,20 +607,24 @@ class Phase1ExIdSeederAndSyncFactoriesTest(TestCase):
         team = ProjectTeam.objects.create(
             fk_project=proj,
             fk_branch=org,
-            fk_academic_year_id=1,
+            fk_section=section,
+            fk_academic_year=ay,
             min_size_at_creation=2,
             capacity_snapshot=4,
         )
 
-        # Serialize ProjectTrackSpecialization (ExIdModel without SoftDeleteModel)
+        # Serialize ProjectTrackSpecialization (ExIdModel + native UMS Specialization FK)
         pts_data = build_gpms_sync_serializer(ProjectTrackSpecialization)(pts).data
         self.assertEqual(pts_data['ex_id'], str(pts.ex_id))
         self.assertEqual(pts_data['fk_track'], str(track.ex_id))
+        self.assertEqual(pts_data['fk_ums_specialization'], str(spec.ex_id))
         self.assertIs(pts_data['is_deleted'], False)
 
-        # Serialize ProjectTeam (SoftDeleteModel + ExIdModel + Organization FK)
+        # Serialize ProjectTeam (SoftDeleteModel + ExIdModel + native UMS Section & AcademicYear FKs)
         team_data = build_gpms_sync_serializer(ProjectTeam)(team).data
         self.assertEqual(team_data['ex_id'], str(team.ex_id))
         self.assertEqual(team_data['fk_project'], str(proj.ex_id))
         self.assertEqual(team_data['fk_branch'], str(org.ex_id))
+        self.assertEqual(team_data['fk_section'], str(section.ex_id))
+        self.assertEqual(team_data['fk_academic_year'], str(ay.ex_id))
         uuid.UUID(team_data['ex_id'])

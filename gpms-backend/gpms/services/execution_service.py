@@ -177,8 +177,13 @@ class ExecutionService:
         if not GPMSAccessControl.is_central_actor(actor_user):
             student_id = GPMSAccessControl.require_team_representative(actor_user, team)
         else:
-            rep = team.members.filter(is_representative=True, is_deleted=False).first()
-            student_id = rep.fk_student_id if rep else actor_user.id
+            rep = (
+                team.members.filter(is_representative=True, is_deleted=False).first()
+                or team.members.filter(is_deleted=False).first()
+            )
+            if not rep:
+                raise ValidationException('لا يوجد عضو طالب نشط في الفريق لتسجيل تحديث التقدم باسمه.')
+            student_id = rep.fk_student_id
 
         if team.status not in (TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS):
             raise ValidationException('لا يمكن رفع تحديثات التقدم إلا للفرق المعتمدة أو قيد التنفيذ.')
@@ -276,7 +281,9 @@ class ExecutionService:
         if not GPMSAccessControl.is_central_actor(actor_user):
             emp_id = GPMSAccessControl.require_assigned_supervisor(actor_user, team)
         else:
-            emp_id = team.fk_supervisor_employee_id or actor_user.id
+            from .ums_queries import UMSDataService
+            emp_dto = UMSDataService.get_employee_by_user(actor_user)
+            emp_id = team.fk_supervisor_employee_id or (emp_dto.employee_id if emp_dto else None)
 
         if progress_update.status in (
             ProgressUpdateStatusChoices.APPROVED,

@@ -53,6 +53,15 @@ from gpms.models import (
 )
 from gpms.permissions import GPMSAccessControl
 import gpms.permissions as gpms_permissions_mod
+from gpms.tests.ums_fixtures import (
+    create_ums_academic_year,
+    create_ums_batch_level,
+    create_ums_employee,
+    create_ums_foundation,
+    create_ums_section_and_spec,
+    create_ums_student,
+    ensure_gpms_screens_and_groups,
+)
 
 
 CustomGroup = User._meta.get_field('groups').related_model
@@ -180,6 +189,8 @@ class Phase1WF25AndRoleAuthTests(TestCase):
             branch_no='P1-C1',
         )
 
+        ensure_gpms_screens_and_groups(org_id=self.college.id)
+
         user_type_model = User._meta.get_field('fk_user_type').related_model
         ut_student, _ = user_type_model.objects.get_or_create(
             id=2, defaults={'name_ar': 'طالب', 'name_en': 'student', 'is_active': True}
@@ -202,8 +213,32 @@ class Phase1WF25AndRoleAuthTests(TestCase):
             'student_omar': _create_phase1_user('student_omar', ut_student, self.college, 'GPMS Students'),
         }
 
+        self.ay = create_ums_academic_year('2026-2027', is_cournt=True)
+        self.foundation = create_ums_foundation(self.college)
+        self.sec_cs, self.spec_cs = create_ums_section_and_spec(
+            self.college, self.foundation, section_name='قسم علوم الحاسوب P1', spec_name='علوم الحاسوب P1', code='P1CS'
+        )
+        self.batch, self.lvl, self.sem = create_ums_batch_level(self.spec_cs, self.ay)
+        self.emp_chair, _ = create_ums_employee(
+            self.users['chair'], self.college, name_ar='رئيس قسم P1', dept_name=self.sec_cs.name_ar, is_faculty=True, is_manager=True
+        )
+        self.emp_sup, _ = create_ums_employee(
+            self.users['supervisor'], self.college, name_ar='مشرف P1', dept_name=self.sec_cs.name_ar, is_faculty=True
+        )
+        self.emp_sup_salem, _ = create_ums_employee(
+            self.users['supervisor_salem'], self.college, name_ar='مشرف سالم P1', dept_name=self.sec_cs.name_ar, is_faculty=True
+        )
+        self.stu_lead_rec, self.sb_lead = create_ums_student(
+            self.users['student_lead'], self.college, self.foundation, self.spec_cs, self.batch, self.lvl, self.sem, self.ay,
+            full_name_ar='طالب قائد P1',
+        )
+        self.stu_omar_rec, self.sb_omar = create_ums_student(
+            self.users['student_omar'], self.college, self.foundation, self.spec_cs, self.batch, self.lvl, self.sem, self.ay,
+            full_name_ar='طالب عمر P1',
+        )
+
         self.output_type = OutputType.objects.create(name_ar='تطبيق', name_en='App', code_prefix='P1')
-        self.track = ProjectTrack.objects.create(name_ar='مسار', name_en='Track', fk_ums_specialization_id=101)
+        self.track = ProjectTrack.objects.create(name_ar='مسار', name_en='Track', fk_ums_specialization=self.spec_cs)
         self.project = SuggestedProject.objects.create(
             number='P1-001',
             title='مشروع اختبار المرحلة الأولى',
@@ -221,24 +256,24 @@ class Phase1WF25AndRoleAuthTests(TestCase):
         self.team = ProjectTeam.objects.create(
             fk_project=self.project,
             fk_branch=self.college,
-            fk_academic_year_id=2026,
-            fk_section_id=101,
+            fk_academic_year=self.ay,
+            fk_section=self.sec_cs,
             min_size_at_creation=2,
             capacity_snapshot=4,
             status=TeamStatusChoices.IN_PROGRESS,
-            fk_supervisor_employee_id=self.users['supervisor'].id,
+            fk_supervisor_employee=self.emp_sup,
         )
         TeamMember.objects.create(
             fk_team=self.team,
-            fk_student_id=self.users['student_lead'].id,
-            fk_student_batch_id=2026,
+            fk_student=self.stu_lead_rec,
+            fk_student_batch=self.sb_lead,
             status=MemberStatusChoices.ACTIVE,
             is_representative=True,
         )
         TeamMember.objects.create(
             fk_team=self.team,
-            fk_student_id=self.users['student_omar'].id,
-            fk_student_batch_id=2026,
+            fk_student=self.stu_omar_rec,
+            fk_student_batch=self.sb_omar,
             status=MemberStatusChoices.ACTIVE,
             is_representative=False,
         )
@@ -246,7 +281,7 @@ class Phase1WF25AndRoleAuthTests(TestCase):
             title_ar='قالب اختبار', fk_output_type=self.output_type, is_default=True
         )
         self.roadmap = YearlyRoadmap.objects.create(
-            fk_template=self.template, fk_academic_year_id=2026, fk_branch=self.college
+            fk_template=self.template, fk_academic_year=self.ay, fk_branch=self.college
         )
         self.phase = YearlyRoadmapPhase.objects.create(
             fk_yearly_roadmap=self.roadmap,
@@ -259,7 +294,7 @@ class Phase1WF25AndRoleAuthTests(TestCase):
         self.progress_update = TeamProgressUpdate.objects.create(
             fk_team=self.team,
             fk_yearly_roadmap_phase=self.phase,
-            fk_submitted_by_student_id=self.users['student_lead'].id,
+            fk_submitted_by_student=self.stu_lead_rec,
             progress_percent=40,
             description='تقدم أولي',
             status=ProgressUpdateStatusChoices.PENDING_REVIEW,
@@ -269,7 +304,7 @@ class Phase1WF25AndRoleAuthTests(TestCase):
             email='inq@gpms.edu',
             inquiry_type='استفسار عام',
             message='سؤال تجريبي',
-            fk_student_id=self.users['student_lead'].id,
+            fk_student=self.stu_lead_rec,
         )
 
     def _run_check_permissions(self, view_cls, method, action, user):

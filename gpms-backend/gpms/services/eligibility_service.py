@@ -7,7 +7,7 @@ from typing import Dict, Any, Optional
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 from gpms.models import SuggestedProject, ProjectTeam, TeamMember, ProjectTrackSpecialization
 from gpms.choices import PublicationStatusChoices, MemberStatusChoices
-from .ums_bridge import UMSIntegrationBridge, StudentProfileDTO
+from .ums_queries import UMSDataService, StudentProfileDTO
 from .settings_service import SettingsService
 
 
@@ -21,9 +21,9 @@ class EligibilityService:
         يرفض العملية فوراً إذا لم يكن المستخدم طالباً مسجلاً أو كانت حالته الدراسية موقوفة/منسحبة/مفصولة.
         """
         if isinstance(user_or_student_id, int):
-            student = UMSIntegrationBridge.get_student_by_id(user_or_student_id)
+            student = UMSDataService.get_student_by_id(user_or_student_id)
         else:
-            student = UMSIntegrationBridge.get_student_by_user(user_or_student_id)
+            student = UMSDataService.get_student_by_user(user_or_student_id)
 
         if not student:
             raise ValidationException(
@@ -173,7 +173,7 @@ class EligibilityService:
                 ).values_list('fk_student_id', flat=True)
             )
             if active_ids:
-                existing_map = UMSIntegrationBridge.get_students_map(active_ids)
+                existing_map = UMSDataService.get_students_map(active_ids)
                 existing_specs = {
                     dto.specialization_id
                     for dto in existing_map.values()

@@ -25,7 +25,7 @@ from gpms.choices import (
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
-from .ums_bridge import UMSIntegrationBridge
+from .ums_queries import UMSDataService
 
 
 class DefenseService:
@@ -359,7 +359,7 @@ class DefenseService:
             if busy_emps:
                 emp_names = []
                 for eid in sorted(busy_emps):
-                    dto = UMSIntegrationBridge.get_employee_by_id(eid)
+                    dto = UMSDataService.get_employee_by_id(eid)
                     emp_names.append(dto.full_name_ar if dto else f'#{eid}')
                 raise ValidationException(
                     f'تعارض في جدول الممتحنين: عضو اللجنة ({", ".join(emp_names)}) مرتبط بجلسة مناقشة أخرى في نفس الوقت.'

@@ -1,9 +1,10 @@
 """gpms/serializers/classifications_ext.py — P3: Serializer لتخصصات المسارات"""
 from rest_framework import serializers
+from .base import GPMSBaseSerializer
 from gpms.models import ProjectTrackSpecialization
 
 
-class ProjectTrackSpecializationSerializer(serializers.ModelSerializer):
+class ProjectTrackSpecializationSerializer(GPMSBaseSerializer):
     track_name = serializers.CharField(source='fk_track.name_ar', read_only=True, default='')
 
     class Meta:
@@ -12,9 +13,10 @@ class ProjectTrackSpecializationSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         track = data.get('fk_track') or getattr(self.instance, 'fk_track', None)
-        spec_id = data.get('fk_ums_specialization_id') or getattr(
-            self.instance, 'fk_ums_specialization_id', None
-        )
+        spec = data.get('fk_ums_specialization') or getattr(self.instance, 'fk_ums_specialization', None)
+        spec_id = getattr(spec, 'id', spec)
+        if spec and not (data.get('specialization_name_ar') or '').strip():
+            data['specialization_name_ar'] = getattr(spec, 'name_ar', '') or ''
         if track and spec_id:
             qs = ProjectTrackSpecialization.objects.filter(
                 fk_track=track, fk_ums_specialization_id=spec_id
