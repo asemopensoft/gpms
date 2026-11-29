@@ -4,8 +4,7 @@ gpms/services/__init__.py
 """
 from .audit_service import AuditService
 from .settings_service import SettingsService
-from .ums_queries import UMSDataService, StudentProfileDTO, EmployeeProfileDTO, ALLOWED_STUDENT_STATUSES
-from .eligibility_service import EligibilityService
+from .eligibility_service import EligibilityService, ALLOWED_STUDENT_STATUSES
 from .project_service import ProjectService
 from .team_service import TeamService
 from .proposal_service import ProposalService
@@ -20,11 +19,8 @@ from .supervision_service import SupervisionService
 __all__ = [
     'AuditService',
     'SettingsService',
-    'UMSDataService',
-    'StudentProfileDTO',
-    'EmployeeProfileDTO',
-    'ALLOWED_STUDENT_STATUSES',
     'EligibilityService',
+    'ALLOWED_STUDENT_STATUSES',
     'ProjectService',
     'TeamService',
     'ProposalService',

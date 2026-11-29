@@ -33,7 +33,6 @@ from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
 from .settings_service import SettingsService
-from .ums_queries import UMSDataService
 
 
 class ProposalService:
@@ -79,20 +78,31 @@ class ProposalService:
             team.members.filter(
                 status=MemberStatusChoices.ACTIVE,
                 is_deleted=False,
-            ).order_by('-is_representative', 'joined_at', 'id')
+            )
+            .select_related(
+                'fk_student__fk_coordinations_specialization',
+                'fk_student_batch__fk_batch__fk_specialization',
+            )
+            .order_by('-is_representative', 'joined_at', 'id')
         )
-        student_ids = [m.fk_student_id for m in active_members]
-        students_map = UMSDataService.get_students_map(student_ids)
         snapshot = []
         for m in active_members:
-            dto = students_map.get(m.fk_student_id)
+            stu = getattr(m, 'fk_student', None)
+            sb = getattr(m, 'fk_student_batch', None)
+            spec = (
+                getattr(getattr(sb, 'fk_batch', None), 'fk_specialization', None)
+                or getattr(stu, 'fk_coordinations_specialization', None)
+            )
             snapshot.append({
                 'student_id': m.fk_student_id,
                 'student_batch_id': m.fk_student_batch_id,
-                'full_name_ar': dto.full_name_ar if dto else f'طالب #{m.fk_student_id}',
-                'academic_no': dto.academic_no if dto else str(m.fk_student_id),
-                'section_id': dto.section_id if dto else team.fk_section_id,
-                'specialization_id': dto.specialization_id if dto else None,
+                'full_name_ar': (stu.full_name_ar if stu and stu.full_name_ar else f'طالب #{m.fk_student_id}'),
+                'academic_no': (
+                    (sb.academic_no if sb and sb.academic_no else None)
+                    or (stu.academice_no if stu and stu.academice_no else str(m.fk_student_id))
+                ),
+                'section_id': (spec.fk_section_id if spec and spec.fk_section_id else team.fk_section_id),
+                'specialization_id': spec.id if spec else None,
                 'is_representative': m.is_representative,
             })
         return snapshot

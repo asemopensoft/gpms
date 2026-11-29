@@ -1,7 +1,7 @@
 """gpms/serializers/teams.py"""
 from django.utils.translation import gettext as _
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import (
     ProjectTeam,
     TeamMember,
@@ -10,27 +10,7 @@ from gpms.models import (
     TeamWithdrawalRequest,
     TeamInvitation,
 )
-from gpms.services import UMSDataService
-
-
-def _get_cached_student_dto(serializer, student_id: int):
-    if not student_id:
-        return None
-    cache = serializer.context.setdefault('_students_dto_cache', {})
-    if student_id not in cache:
-        dto = UMSDataService.get_student_by_id(student_id)
-        cache[student_id] = dto
-    return cache.get(student_id)
-
-
-def _get_cached_employee_dto(serializer, employee_id: int):
-    if not employee_id:
-        return None
-    cache = serializer.context.setdefault('_employees_dto_cache', {})
-    if employee_id not in cache:
-        dto = UMSDataService.get_employee_by_id(employee_id)
-        cache[employee_id] = dto
-    return cache.get(employee_id)
+from gpms.permissions import GPMSAccessControl
 
 
 def _get_current_user_student_id(serializer):
@@ -39,11 +19,8 @@ def _get_current_user_student_id(serializer):
         return serializer.context['_current_user_student_id']
     request = serializer.context.get('request')
     user = getattr(request, 'user', None) if request else None
-    student_id = None
-    if user and getattr(user, 'is_authenticated', False):
-        dto = UMSDataService.get_student_by_user(user)
-        if dto:
-            student_id = dto.student_id
+    student = GPMSAccessControl.get_student_for_user(user) if user else None
+    student_id = student.id if student else None
     serializer.context['_current_user_student_id'] = student_id
     return student_id
 
@@ -54,6 +31,15 @@ def _get_active_members_from_team(obj):
         m for m in obj.members.all()
         if not m.is_deleted and m.status == 1
     ]
+
+
+def _resolve_spec_for_member_or_req(obj):
+    sb = getattr(obj, 'fk_student_batch', None)
+    spec = getattr(getattr(sb, 'fk_batch', None), 'fk_specialization', None) if sb else None
+    if spec is None:
+        stu = getattr(obj, 'fk_student', None)
+        spec = getattr(stu, 'fk_coordinations_specialization', None) if stu else None
+    return spec
 
 
 class TeamMemberSerializer(GPMSBaseSerializer):
@@ -71,22 +57,28 @@ class TeamMemberSerializer(GPMSBaseSerializer):
         read_only_fields = ['status', 'joined_at', 'left_at']
 
     def get_student_name(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        if dto:
-            return dto.full_name_ar
+        stu = getattr(obj, 'fk_student', None)
+        if stu and stu.full_name_ar:
+            return stu.full_name_ar
         return f"طالب #{obj.fk_student_id}" if getattr(obj, 'fk_student_id', None) else "طالب أكاديمي"
 
     def get_academic_no(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        return dto.academic_no if dto else str(getattr(obj, 'fk_student_id', ''))
+        sb = getattr(obj, 'fk_student_batch', None)
+        if sb and sb.academic_no:
+            return sb.academic_no
+        stu = getattr(obj, 'fk_student', None)
+        if stu and stu.academice_no:
+            return stu.academice_no
+        return str(getattr(obj, 'fk_student_id', ''))
 
     def get_specialization_name(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        return dto.specialization_name if dto else ''
+        spec = _resolve_spec_for_member_or_req(obj)
+        return spec.name_ar if spec else ''
 
     def get_section_name(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        return dto.section_name if dto else ''
+        spec = _resolve_spec_for_member_or_req(obj)
+        sec = getattr(spec, 'fk_section', None) if spec else None
+        return sec.name_ar if sec else ''
 
     def get_team_label(self, obj):
         team = getattr(obj, 'fk_team', None)
@@ -140,7 +132,7 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
     def get_academic_year_name(self, obj):
         if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
             return str(obj.fk_academic_year.year_m)
-        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
+        return str(obj.fk_academic_year_id or '')
 
     def get_supervisor_name(self, obj):
         if obj.fk_supervisor_employee_id and getattr(obj, 'fk_supervisor_employee', None):
@@ -150,8 +142,8 @@ class ProjectTeamListSerializer(GPMSBaseSerializer):
     def get_representative_name(self, obj):
         rep = next((m for m in _get_active_members_from_team(obj) if m.is_representative), None)
         if rep:
-            dto = _get_cached_student_dto(self, rep.fk_student_id)
-            return dto.full_name_ar if dto else f"#{rep.fk_student_id}"
+            stu = getattr(rep, 'fk_student', None)
+            return stu.full_name_ar if stu and stu.full_name_ar else f"#{rep.fk_student_id}"
         return _('غير محدد')
 
     def get_is_current_user_member(self, obj):
@@ -217,11 +209,11 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
             'version',
         ]
         extra_kwargs = {
-            'fk_branch':           {'required': False},
-            'fk_section':          {'required': False},
-            'fk_academic_year':    {'required': False},
-            'min_size_at_creation':{'required': False},
-            'capacity_snapshot':   {'required': False},
+            'fk_branch':            {'required': False},
+            'fk_section':           {'required': False},
+            'fk_academic_year':     {'required': False},
+            'min_size_at_creation': {'required': False},
+            'capacity_snapshot':    {'required': False},
         }
 
     def get_fields(self):
@@ -229,7 +221,6 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
         if self.instance is not None:
             request = self.context.get('request')
             user = getattr(request, 'user', None) if request else None
-            from gpms.permissions import GPMSAccessControl
             if not user or not GPMSAccessControl.is_central_actor(user):
                 for fname in self.SYSTEM_LOCKED_UPDATE_FIELDS:
                     if fname in fields:
@@ -265,7 +256,7 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
     def get_academic_year_name(self, obj):
         if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
             return str(obj.fk_academic_year.year_m)
-        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
+        return str(obj.fk_academic_year_id or '')
 
     def get_supervisor_name(self, obj):
         if obj.fk_supervisor_employee_id and getattr(obj, 'fk_supervisor_employee', None):
@@ -275,8 +266,8 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
     def get_representative_name(self, obj):
         rep = next((m for m in _get_active_members_from_team(obj) if m.is_representative), None)
         if rep:
-            dto = _get_cached_student_dto(self, rep.fk_student_id)
-            return dto.full_name_ar if dto else f"#{rep.fk_student_id}"
+            stu = getattr(rep, 'fk_student', None)
+            return stu.full_name_ar if stu and stu.full_name_ar else f"#{rep.fk_student_id}"
         return _('غير محدد')
 
     def get_is_current_user_member(self, obj):
@@ -302,16 +293,21 @@ class ProjectTeamSerializer(GPMSBaseSerializer):
             return False
 
     def get_candidate_sections(self, obj):
-        """إرجاع الأقسام العلمية الممثلة في أعضاء الفريق النشطين (لدعم BR16 في الواجهة)"""
-        student_ids = [
-            m.fk_student_id
-            for m in obj.members.all()
-            if not m.is_deleted and m.status == 1
-        ]
-        students_map = UMSDataService.get_students_map(student_ids)
-        section_ids = sorted({dto.section_id for dto in students_map.values() if dto and dto.section_id})
-        secs_map = UMSDataService.get_sections_map(section_ids)
-        return [secs_map[sid] for sid in section_ids if sid in secs_map]
+        """إرجاع الأقسام العلمية الممثلة في أعضاء الفريق النشطين (لدعم BR16 في الواجهة)."""
+        seen = {}
+        for m in _get_active_members_from_team(obj):
+            spec = _resolve_spec_for_member_or_req(m)
+            sec = getattr(spec, 'fk_section', None) if spec else None
+            if sec and sec.id not in seen:
+                col = getattr(sec, 'fk_college', None)
+                seen[sec.id] = {
+                    'id': sec.id,
+                    'name_ar': sec.name_ar,
+                    'name_en': sec.name_en or sec.name_ar,
+                    'college_id': sec.fk_college_id,
+                    'branch_id': col.fk_branch_id if col else None,
+                }
+        return [seen[sid] for sid in sorted(seen.keys())]
 
 
 class TeamDecisionLogSerializer(GPMSBaseSerializer):
@@ -332,9 +328,7 @@ class TeamDecisionLogSerializer(GPMSBaseSerializer):
         return "غير محدد"
 
     def get_actor_name(self, obj):
-        if obj.fk_actor:
-            return UMSDataService.format_user_name(obj.fk_actor)
-        return 'النظام'
+        return format_user_name(obj.fk_actor) if obj.fk_actor else 'النظام'
 
 
 class TeamJoinRequestSerializer(GPMSBaseSerializer):
@@ -388,16 +382,21 @@ class TeamJoinRequestSerializer(GPMSBaseSerializer):
         return self.get_queue_position(obj) == 1
 
     def get_student_name(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        return dto.full_name_ar if dto else f"طالب #{obj.fk_student_id}"
+        stu = getattr(obj, 'fk_student', None)
+        return stu.full_name_ar if stu and stu.full_name_ar else f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        return dto.academic_no if dto else str(getattr(obj, 'fk_student_id', ''))
+        sb = getattr(obj, 'fk_student_batch', None)
+        if sb and sb.academic_no:
+            return sb.academic_no
+        stu = getattr(obj, 'fk_student', None)
+        if stu and stu.academice_no:
+            return stu.academice_no
+        return str(getattr(obj, 'fk_student_id', ''))
 
     def get_specialization_name(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_student_id', None))
-        return dto.specialization_name if dto else ''
+        spec = _resolve_spec_for_member_or_req(obj)
+        return spec.name_ar if spec else ''
 
     def get_team_label(self, obj):
         if hasattr(obj, 'fk_team') and obj.fk_team:
@@ -406,9 +405,7 @@ class TeamJoinRequestSerializer(GPMSBaseSerializer):
         return "فريق غير محدد"
 
     def get_reviewer_name(self, obj):
-        if obj.fk_reviewed_by:
-            return UMSDataService.format_user_name(obj.fk_reviewed_by)
-        return ''
+        return format_user_name(obj.fk_reviewed_by) if obj.fk_reviewed_by else ''
 
 
 class TeamWithdrawalRequestSerializer(GPMSBaseSerializer):
@@ -435,15 +432,22 @@ class TeamWithdrawalRequestSerializer(GPMSBaseSerializer):
 
     def get_student_name(self, obj):
         member = getattr(obj, 'fk_member', None)
+        stu = getattr(member, 'fk_student', None) if member else None
+        if stu and stu.full_name_ar:
+            return stu.full_name_ar
         student_id = getattr(member, 'fk_student_id', None) if member else None
-        dto = _get_cached_student_dto(self, student_id)
-        return dto.full_name_ar if dto else (f"طالب #{student_id}" if student_id else "طالب أكاديمي")
+        return f"طالب #{student_id}" if student_id else "طالب أكاديمي"
 
     def get_academic_no(self, obj):
         member = getattr(obj, 'fk_member', None)
+        sb = getattr(member, 'fk_student_batch', None) if member else None
+        if sb and sb.academic_no:
+            return sb.academic_no
+        stu = getattr(member, 'fk_student', None) if member else None
+        if stu and stu.academice_no:
+            return stu.academice_no
         student_id = getattr(member, 'fk_student_id', None) if member else None
-        dto = _get_cached_student_dto(self, student_id)
-        return dto.academic_no if dto else str(student_id or '')
+        return str(student_id or '')
 
     def get_team_label(self, obj):
         team = getattr(obj, 'fk_team', None) or getattr(getattr(obj, 'fk_member', None), 'fk_team', None)
@@ -453,9 +457,7 @@ class TeamWithdrawalRequestSerializer(GPMSBaseSerializer):
         return "فريق غير محدد"
 
     def get_reviewer_name(self, obj):
-        if obj.fk_reviewed_by:
-            return UMSDataService.format_user_name(obj.fk_reviewed_by)
-        return ''
+        return format_user_name(obj.fk_reviewed_by) if obj.fk_reviewed_by else ''
 
 
 class TeamInvitationSerializer(GPMSBaseSerializer):
@@ -472,17 +474,17 @@ class TeamInvitationSerializer(GPMSBaseSerializer):
         read_only_fields = ['fk_invited_by', 'status', 'responded_at']
 
     def get_invited_student_name(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_invited_student_id', None))
-        return dto.full_name_ar if dto else f"طالب #{obj.fk_invited_student_id}"
+        stu = getattr(obj, 'fk_invited_student', None)
+        return stu.full_name_ar if stu and stu.full_name_ar else f"طالب #{obj.fk_invited_student_id}"
 
     def get_invited_student_academic_no(self, obj):
-        dto = _get_cached_student_dto(self, getattr(obj, 'fk_invited_student_id', None))
-        return dto.academic_no if dto else str(getattr(obj, 'fk_invited_student_id', ''))
+        stu = getattr(obj, 'fk_invited_student', None)
+        if stu and stu.academice_no:
+            return stu.academice_no
+        return str(getattr(obj, 'fk_invited_student_id', ''))
 
     def get_invited_by_name(self, obj):
-        if obj.fk_invited_by:
-            return UMSDataService.format_user_name(obj.fk_invited_by)
-        return ''
+        return format_user_name(obj.fk_invited_by) if obj.fk_invited_by else ''
 
     def get_team_label(self, obj):
         team = getattr(obj, 'fk_team', None)
@@ -490,4 +492,3 @@ class TeamInvitationSerializer(GPMSBaseSerializer):
             proj_title = getattr(team.fk_project, 'title', '')
             return f"فريق #{team.id} ({proj_title})" if proj_title else f"فريق #{team.id}"
         return "فريق غير محدد"
-

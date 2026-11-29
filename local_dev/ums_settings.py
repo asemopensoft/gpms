@@ -1,18 +1,19 @@
 """
-gpms/dev_ums/settings.py
-إعدادات تشغيل محلية لاختبار دمج GPMS داخل نظام الجامعات (UMS) على SQLite
-بدون أي تعديل على ملف .env الإنتاجي أو على أي نظام من أنظمة الجامعة الـ 12 الأخرى.
+local_dev/ums_settings.py
+إعدادات تشغيل محلية (خارج تطبيق gpms الإنتاجي) لاختبار دمج GPMS داخل نظام الجامعات (UMS) على SQLite
+بدون أي تعديل على ملف .env الإنتاجي أو على أي نظام من أنظمة الجامعة الأخرى.
 
 الاستخدام داخل مجلد «نظام الجامعات»:
-    python manage.py migrate --settings=gpms.dev_ums.settings
-    python manage.py migrate --database=screen --settings=gpms.dev_ums.settings
-    python manage.py migrate --database=log --settings=gpms.dev_ums.settings
-    python manage.py runserver 0.0.0.0:33366 --settings=gpms.dev_ums.settings
+    $env:PYTHONPATH = "c:\\Users\\user3\\Desktop\\gpms"
+    $env:DJANGO_SETTINGS_MODULE = "local_dev.ums_settings"
+    python manage.py migrate
+    python manage.py migrate --database=screen
+    python manage.py migrate --database=log
+    python manage.py runserver 127.0.0.1:33388 --noreload
 """
 import os
 from pathlib import Path
 
-# استخدام الهجرات المضمّنة في OpenSoftCoreV41 و gpms والمصادقة والتخزين المؤقت المحلي أثناء التشغيل على SQLite
 os.environ['MIGRATIONS_SEPARATE_ENVS'] = 'False'
 os.environ['DBTYPEDB'] = 'sqlite'
 os.environ['DBTYPESCREEN'] = 'sqlite'
@@ -27,7 +28,7 @@ MIGRATION_MODULES = {
     'auth': None,
 }
 
-_UMS_BASE_DIR = Path(__file__).resolve().parents[2]
+_UMS_BASE_DIR = Path(BASE_DIR)  # noqa: F405
 
 DEBUG = True
 
@@ -49,18 +50,18 @@ DATABASES = {
     },
 }
 
-ROOT_URLCONF = 'gpms.dev_ums.urls'
+ROOT_URLCONF = 'local_dev.ums_urls'
 
 # استخدام خادم WSGI متعدد الخيوط في التطوير المحلي على Windows لتفادي تجمد حلقة Twisted/Daphne مع SQLite
-INSTALLED_APPS = [app for app in INSTALLED_APPS if app != 'daphne']
-if 'testserver' not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS = list(ALLOWED_HOSTS) + ['testserver', 'localhost', '127.0.0.1']
+INSTALLED_APPS = [app for app in INSTALLED_APPS if app != 'daphne']  # noqa: F405
+if 'testserver' not in ALLOWED_HOSTS:  # noqa: F405
+    ALLOWED_HOSTS = list(ALLOWED_HOSTS) + ['testserver', 'localhost', '127.0.0.1']  # noqa: F405
 
 # ضمان توافق CORS مع واجهة ums_system_frontend المحلية (port 5175)
 CORS_ALLOW_CREDENTIALS = True
 for _origin in ('http://localhost:5175', 'http://127.0.0.1:5175'):
-    if _origin not in CORS_ALLOWED_ORIGINS:
-        CORS_ALLOWED_ORIGINS.append(_origin)
+    if _origin not in CORS_ALLOWED_ORIGINS:  # noqa: F405
+        CORS_ALLOWED_ORIGINS.append(_origin)  # noqa: F405
 
 for _hdr in (
     'accept-language',
@@ -71,5 +72,5 @@ for _hdr in (
     'x-company-id',
     'x-system-id',
 ):
-    if _hdr not in CORS_ALLOW_HEADERS:
-        CORS_ALLOW_HEADERS.append(_hdr)
+    if _hdr not in CORS_ALLOW_HEADERS:  # noqa: F405
+        CORS_ALLOW_HEADERS.append(_hdr)  # noqa: F405

@@ -11,6 +11,15 @@ UMS_EXTERNAL_APP_LABELS = frozenset({
 })
 
 
+def format_user_name(user) -> str:
+    """تنسيق الاسم الكامل لمستخدم OpenSoftCoreV41 مع الرجوع لاسم المستخدم."""
+    if not user:
+        return ''
+    fn = (getattr(user, 'first_name', '') or '').strip()
+    ln = (getattr(user, 'last_name', '') or '').strip()
+    return f'{fn} {ln}'.strip() or getattr(user, 'username', '') or ''
+
+
 class GPMSBaseSerializer(DynamicFieldsModelSerializer):
     """الـ Serializer الأساسي لجميع موديلات GPMS مع توافق كامل لمفاتيح علاقات UMS المباشرة"""
 

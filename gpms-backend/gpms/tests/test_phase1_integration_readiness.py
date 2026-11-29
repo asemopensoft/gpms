@@ -7,7 +7,7 @@ gpms/tests/test_phase1_integration_readiness.py
 2. قصر توسيع الفروع على الأبناء للأسفل (BFS) دون تسريب للأعلى.
 3. قراءة ترويسات المؤسسة (`X-Organization-ExId`, `X-Organization-User-Id`) على OpenSoftCoreV41 4.1.0.
 4. عزل قوائم `UMSLookupsAPIView` ضمن نطاق الجامعة.
-5. استعلامات Django ORM المباشرة عبر `UMSDataService` وعلاقات ForeignKey الحقيقية نحو جداول UMS (بدون `ums_bridge.py` وبدون Raw SQL).
+5. استعلامات Django ORM المباشرة على موديلات UMS وعلاقات ForeignKey الحقيقية نحو جداول UMS (بدون `ums_bridge.py` أو `ums_queries.py` أو Raw SQL).
 6. وجود `ex_id` في جميع موديلات GPMS الـ 52.
 7. تشغيل أمر `seed_gpms_screens` بتكرارية آمنة (`--target=all` و`--target=portal`) دون المساس بأنظمة أخرى.
 8. سلامة مصانع `gate_sync` في `gpms/sync_factories.py` (تغطية الـ 52 موديلاً، الترتيب الطوبولوجي، مسارات `branch_field`، وتسلسل `ex_id` لعلاقات UMS المباشرة).
@@ -41,7 +41,7 @@ from gpms.models import (
     SystemSetting,
 )
 from gpms.permissions import GPMSAccessControl
-from gpms.services import SettingsService, UMSDataService
+from gpms.services import EligibilityService, SettingsService
 from gpms.sync_factories import (
     UMS_ONLY_MODELS,
     build_gpms_sync_serializer,
@@ -335,17 +335,26 @@ class Phase1NativeUMSORMIntegrationTest(TestCase):
             fk_organization=self.org,
         )
 
-    def test_no_ums_bridge_or_raw_sql_remains_in_gpms_services(self):
-        services_dir = Path(__file__).resolve().parents[1] / 'services'
+    def test_no_ums_bridge_queries_views_dev_or_raw_sql_remains_in_gpms_app(self):
+        gpms_dir = Path(__file__).resolve().parents[1]
+        services_dir = gpms_dir / 'services'
         self.assertFalse((services_dir / 'ums_bridge.py').exists())
-        queries_source = (services_dir / 'ums_queries.py').read_text(encoding='utf-8')
-        self.assertNotIn('connection.cursor', queries_source)
-        self.assertNotIn('SELECT ', queries_source)
-        sync_source = (Path(__file__).resolve().parents[1] / 'sync_factories.py').read_text(encoding='utf-8')
-        self.assertNotIn('connection.cursor', sync_source)
-        self.assertNotIn('SELECT ', sync_source)
+        self.assertFalse((services_dir / 'ums_queries.py').exists())
+        self.assertFalse((gpms_dir / 'views').exists())
+        self.assertFalse((gpms_dir / 'dev_ums').exists())
 
-    def test_ums_data_service_reads_real_ums_models_via_django_orm(self):
+        cmd_files = sorted(
+            p.name for p in (gpms_dir / 'management' / 'commands').glob('*.py')
+            if p.name != '__init__.py'
+        )
+        self.assertEqual(cmd_files, ['seed_gpms_screens.py'])
+
+        for py_file in [gpms_dir / 'permissions.py', gpms_dir / 'sync_factories.py', *services_dir.glob('*.py')]:
+            src = py_file.read_text(encoding='utf-8')
+            self.assertNotIn('connection.cursor', src, f'Found raw SQL cursor in {py_file.name}')
+            self.assertNotIn('SELECT ', src, f'Found raw SQL SELECT in {py_file.name}')
+
+    def test_native_ums_orm_reads_real_ums_models_directly(self):
         from system_management.models.Section import Section
 
         ay_old = create_ums_academic_year('2025-2026', is_cournt=False)
@@ -379,53 +388,52 @@ class Phase1NativeUMSORMIntegrationTest(TestCase):
             academic_no='2026-REAL-01',
         )
 
-        # 1. Real UMS employee ORM (name_ar + fk_department__fk_organization)
-        emp_dto = UMSDataService.get_employee_by_user(self.emp_user)
-        self.assertIsNotNone(emp_dto)
-        self.assertEqual(emp_dto.employee_id, emp.id)
-        self.assertEqual(emp_dto.full_name_ar, 'د. فهد الحقيقي')
-        self.assertEqual(emp_dto.branch_id, self.org.id)
-        self.assertTrue(emp_dto.is_supervisor_eligible)
+        # 1. Real UMS employee ORM directly via GPMSAccessControl (name_ar + fk_department__fk_organization)
+        emp_obj = GPMSAccessControl.get_employee_for_user(self.emp_user)
+        self.assertIsNotNone(emp_obj)
+        self.assertEqual(emp_obj.id, emp.id)
+        self.assertEqual(emp_obj.name_ar, 'د. فهد الحقيقي')
+        self.assertEqual(GPMSAccessControl.get_employee_branch_id(emp_obj), self.org.id)
+        self.assertTrue(GPMSAccessControl.is_employee_supervisor_eligible(emp_obj))
 
-        # 2. Real UMS current academic year (`is_cournt=True`) + SettingsService resolution
-        self.assertEqual(UMSDataService.get_current_academic_year_id(), ay_cur.id)
+        # 2. Real UMS current academic year (`is_cournt=True`) via SettingsService direct ORM
         self.assertNotEqual(ay_old.id, ay_cur.id)
         SystemSetting.objects.filter(key__in=['CURRENT_ACADEMIC_YEAR_ID', 'current_academic_year_id']).delete()
         self.assertEqual(SettingsService.get_current_academic_year_id(), ay_cur.id)
 
-        # 3. Real UMS sections/specializations (zero hardcoded placeholders)
-        sections = UMSDataService.get_sections_map(branch_ids=[self.org.id])
-        self.assertIn(section.id, sections)
-        self.assertEqual(sections[section.id]['name_ar'], 'قسم هندسة البرمجيات')
-        specs = UMSDataService.get_specializations_map(branch_ids=[self.org.id])
-        self.assertIn(spec.id, specs)
-        self.assertEqual(specs[spec.id]['name_ar'], 'هندسة برمجيات')
+        # 3. Real UMS student ORM (`Student` + `StudentBatch` + `Batch` -> `Specialization` -> `Section`)
+        sb_obj = EligibilityService.get_current_student_batch(self.stu_user)
+        self.assertIsNotNone(sb_obj)
+        self.assertEqual(sb_obj.fk_student_id, stu.id)
+        self.assertEqual(sb_obj.id, sb.id)
+        self.assertEqual(sb_obj.academic_no, '2026-REAL-01')
+        self.assertEqual(EligibilityService.get_specialization(sb_obj).id, spec.id)
+        self.assertEqual(EligibilityService.get_section_id(sb_obj), section.id)
+        self.assertEqual(EligibilityService.get_level_number(sb_obj), 4)
 
-        # 4. Real UMS student ORM (`Student` + `StudentBatch` + `Batch` -> `Specialization` -> `Section`)
-        stu_dto = UMSDataService.get_student_by_user(self.stu_user)
-        self.assertIsNotNone(stu_dto)
-        self.assertEqual(stu_dto.student_id, stu.id)
-        self.assertEqual(stu_dto.student_batch_id, sb.id)
-        self.assertEqual(stu_dto.academic_no, '2026-REAL-01')
-        self.assertEqual(stu_dto.specialization_id, spec.id)
-        self.assertEqual(stu_dto.section_id, section.id)
-        self.assertEqual(stu_dto.college_id, foundation['college'].id)
-        self.assertEqual(stu_dto.level_number, 4)
+        # 4. UMSLookupsAPIView reads real UMS tables directly (sections, specializations, levels, students, supervisors)
+        factory = APIRequestFactory()
+        req = factory.get('/gpms/ums-lookups/')
+        force_authenticate(req, user=self.emp_user)
+        self.emp_user.is_superuser = True
+        self.emp_user.save(update_fields=['is_superuser'])
+        resp = UMSLookupsAPIView.as_view()(req)
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.data['data']
+        self.assertIn(section.id, [s['id'] for s in payload['sections']])
+        self.assertIn(spec.id, [sp['id'] for sp in payload['specializations']])
+        self.assertEqual([st['student_id'] for st in payload['students'] if st['student_id'] == stu.id], [stu.id])
+        self.assertEqual(payload['students'][0]['academic_no'], '2026-REAL-01')
+        self.assertTrue(len(payload['levels']) >= 4)
+        self.assertEqual(payload['levels'][0]['level_number'], 1)
 
-        # 5. Bulk list_students / get_students_map / get_levels_list
-        listed_students = UMSDataService.list_students(branch_ids=[self.org.id])
-        self.assertEqual([s.student_id for s in listed_students], [stu.id])
-        self.assertEqual(listed_students[0].specialization_name, 'هندسة برمجيات')
-        self.assertEqual(listed_students[0].section_name, 'قسم هندسة البرمجيات')
-        self.assertEqual(UMSDataService.get_students_map([stu.id])[stu.id].academic_no, '2026-REAL-01')
-
-        levels = UMSDataService.get_levels_list(branch_ids=[self.org.id])
-        self.assertTrue(len(levels) >= 4)
-        self.assertEqual(levels[0]['level_number'], 1)
-
-        # Ensure empty sections table returns {} without hardcoded fallback
+        # Ensure soft-deleted section disappears immediately (zero hardcoded fallback)
         Section.objects.filter(id=section.id).update(is_deleted=True)
-        self.assertEqual(UMSDataService.get_sections_map(branch_ids=[self.org.id]), {})
+        req2 = factory.get('/gpms/ums-lookups/', {'branch_id': self.org.id})
+        force_authenticate(req2, user=self.emp_user)
+        resp2 = UMSLookupsAPIView.as_view()(req2)
+        self.assertEqual(resp2.status_code, 200)
+        self.assertNotIn(section.id, [s['id'] for s in resp2.data['data']['sections']])
 
 
 class Phase1ExIdSeederAndSyncFactoriesTest(TestCase):

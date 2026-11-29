@@ -142,7 +142,6 @@ class SettingsService:
     @classmethod
     def get_current_academic_year_id(cls, branch_id: Optional[int] = None) -> Optional[int]:
         from system_management.models.AcademicYear import AcademicYear
-        from .ums_queries import UMSDataService
 
         val = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR, None, branch_id=branch_id)
         if val is None:
@@ -154,14 +153,22 @@ class SettingsService:
                     return year_pk
             except (TypeError, ValueError):
                 pass
-        return UMSDataService.get_current_academic_year_id()
+        current = AcademicYear.objects.filter(is_cournt=True, is_deleted=False).order_by('-order', '-id').first()
+        if not current:
+            current = AcademicYear.objects.filter(is_deleted=False).order_by('-order', '-id').first()
+        return current.id if current else None
 
     @classmethod
     def get_current_academic_year_info(cls, branch_id: Optional[int] = None) -> Dict[str, Any]:
-        from .ums_queries import UMSDataService
+        from system_management.models.AcademicYear import AcademicYear
 
         year_id = cls.get_current_academic_year_id(branch_id=branch_id)
-        ums_label = UMSDataService.get_academic_year_label(year_id) if year_id else ''
+        ums_label = (
+            AcademicYear.objects.filter(id=year_id, is_deleted=False)
+            .values_list('year_m', flat=True)
+            .first()
+            or ''
+        ) if year_id else ''
         val = cls.get_value(cls.KEY_CURRENT_ACADEMIC_YEAR_OBJ, None, branch_id=branch_id)
         if isinstance(val, dict):
             return {

@@ -22,10 +22,10 @@ from gpms.choices import (
     NotificationCategoryChoices,
     NotificationSeverityChoices,
 )
+from employee_affairs.models.Employee import Employee
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
-from .ums_queries import UMSDataService
 
 
 class DefenseService:
@@ -357,10 +357,10 @@ class DefenseService:
                 ).values_list('fk_employee_id', flat=True)
             )
             if busy_emps:
-                emp_names = []
-                for eid in sorted(busy_emps):
-                    dto = UMSDataService.get_employee_by_id(eid)
-                    emp_names.append(dto.full_name_ar if dto else f'#{eid}')
+                names_map = dict(
+                    Employee.objects.filter(id__in=busy_emps, is_deleted=False).values_list('id', 'name_ar')
+                )
+                emp_names = [names_map.get(eid) or f'#{eid}' for eid in sorted(busy_emps)]
                 raise ValidationException(
                     f'تعارض في جدول الممتحنين: عضو اللجنة ({", ".join(emp_names)}) مرتبط بجلسة مناقشة أخرى في نفس الوقت.'
                 )

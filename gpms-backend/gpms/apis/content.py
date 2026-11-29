@@ -14,7 +14,8 @@ from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationExcept
 from .base import GPMSScopedMVS
 from gpms.choices import GPMSRoleChoices
 from gpms.permissions import GPMSAccessControl
-from gpms.services import SettingsService, AuditService, UMSDataService
+from gpms.services import SettingsService, AuditService, EligibilityService
+from gpms.serializers.base import format_user_name
 from gpms.models import (
     FAQCategory,
     FAQ,
@@ -235,10 +236,10 @@ class ContactInquiryMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
+            student = GPMSAccessControl.get_student_for_user(user)
             q = Q(email__iexact=user.email) if getattr(user, 'email', None) else Q(pk__in=[])
-            if s_dto:
-                q |= Q(fk_student_id=s_dto.student_id)
+            if student:
+                q |= Q(fk_student_id=student.id)
             return qs.filter(q)
 
         roles = GPMSAccessControl.get_user_roles(user)
@@ -270,17 +271,17 @@ class ContactInquiryMVS(GPMSScopedMVS):
         extra = {}
         if user and getattr(user, 'is_authenticated', False):
             if GPMSAccessControl.is_student_user(user):
-                s_dto = UMSDataService.get_student_by_user(user)
-                if s_dto:
-                    extra['fk_student_id'] = s_dto.student_id
-                    if not (serializer.validated_data.get('name') or '').strip():
-                        extra['name'] = s_dto.full_name_ar
+                sb = EligibilityService.get_current_student_batch(user)
+                if sb and sb.fk_student_id:
+                    extra['fk_student_id'] = sb.fk_student_id
+                    if not (serializer.validated_data.get('name') or '').strip() and sb.fk_student:
+                        extra['name'] = sb.fk_student.full_name_ar or format_user_name(user)
                     if not (serializer.validated_data.get('university') or '').strip():
-                        extra['university'] = s_dto.branch_name
+                        extra['university'] = getattr(sb.fk_branch, 'name_ar', '') or ''
             if not (serializer.validated_data.get('email') or '').strip() and getattr(user, 'email', ''):
                 extra['email'] = user.email
             if not (serializer.validated_data.get('name') or '').strip() and 'name' not in extra:
-                extra['name'] = UMSDataService.format_user_name(user) or user.username
+                extra['name'] = format_user_name(user) or user.username
 
         instance = serializer.save(**extra)
         AuditService.log(

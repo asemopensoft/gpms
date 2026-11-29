@@ -31,7 +31,7 @@ from gpms.serializers import (
     TeamDecisionLogSerializer,
     TeamInvitationSerializer,
 )
-from gpms.services import TeamService, ExecutionService, UMSDataService
+from gpms.services import EligibilityService, ExecutionService, TeamService
 from gpms.choices import (
     GPMSRoleChoices,
     TeamStatusChoices,
@@ -60,7 +60,10 @@ class ProjectTeamMVS(GPMSScopedMVS):
         is_deleted=False
     ).select_related(
         'fk_project', 'fk_branch', 'fk_section', 'fk_academic_year', 'fk_supervisor_employee', 'proposal'
-    ).prefetch_related('members')
+    ).prefetch_related(
+        'members__fk_student',
+        'members__fk_student_batch__fk_batch__fk_specialization__fk_section',
+    )
 
     serializer_class = ProjectTeamSerializer
     list_serializer_class = ProjectTeamListSerializer
@@ -77,19 +80,26 @@ class ProjectTeamMVS(GPMSScopedMVS):
 
         # الطالب يرى فريقه أو الفرق الموجودة في جامعته للانضمام إليها
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if s_dto:
+            sb = EligibilityService.get_current_student_batch(user)
+            if sb:
+                branch_id = EligibilityService.get_branch_id(sb)
+                q = Q(members__fk_student_id=sb.fk_student_id, members__is_deleted=False)
+                if branch_id:
+                    q |= Q(fk_branch_id=branch_id)
+                return qs.filter(q).distinct()
+            student = GPMSAccessControl.get_student_for_user(user)
+            if student:
                 return qs.filter(
-                    Q(fk_branch_id=s_dto.branch_id)
-                    | Q(members__fk_student_id=s_dto.student_id, members__is_deleted=False)
+                    members__fk_student_id=student.id,
+                    members__is_deleted=False,
                 ).distinct()
             return qs.none()
 
         # المشرف الأكاديمي فقط (غير رئيس قسم) يرى الفرق المسندة إليه فقط
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if emp:
-                return qs.filter(fk_supervisor_employee_id=emp.employee_id).distinct()
+                return qs.filter(fk_supervisor_employee_id=emp.id).distinct()
             return qs.none()
 
         roles = GPMSAccessControl.get_user_roles(user)
@@ -205,16 +215,22 @@ class ProjectTeamMVS(GPMSScopedMVS):
     @action(detail=False, methods=['get'], url_path='my-team')
     def my_team(self, request):
         """استرجاع الفريق النشط الحالي للطالب المتصل"""
-        s_dto = UMSDataService.get_student_by_user(request.user)
-        if not s_dto:
+        student = GPMSAccessControl.get_student_for_user(request.user)
+        if not student:
             return ResponseHandler.success(data=None)
 
         membership = TeamMember.objects.filter(
-            fk_student_id=s_dto.student_id,
+            fk_student_id=student.id,
             status=MemberStatusChoices.ACTIVE,
             is_deleted=False,
             fk_team__is_deleted=False,
-        ).select_related('fk_team__fk_project', 'fk_team__fk_branch').first()
+        ).select_related(
+            'fk_team__fk_project',
+            'fk_team__fk_branch',
+            'fk_team__fk_section',
+            'fk_team__fk_academic_year',
+            'fk_team__fk_supervisor_employee',
+        ).first()
 
         if not membership:
             return ResponseHandler.success(data=None)
@@ -426,7 +442,10 @@ class ProjectTeamMVS(GPMSScopedMVS):
     def members(self, request, pk=None):
         """قائمة أعضاء الفريق"""
         team = self.get_object()
-        members = team.members.filter(is_deleted=False).order_by('-is_representative', 'joined_at')
+        members = team.members.filter(is_deleted=False).select_related(
+            'fk_student',
+            'fk_student_batch__fk_batch__fk_specialization__fk_section',
+        ).order_by('-is_representative', 'joined_at')
         return ResponseHandler.success(
             data=TeamMemberSerializer(members, many=True).data
         )
@@ -456,9 +475,9 @@ class ProjectTeamMVS(GPMSScopedMVS):
         team = self.get_object()
         user = request.user
         if not _is_privileged_user(user) and _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            is_member = s_dto and team.members.filter(
-                fk_student_id=s_dto.student_id,
+            student = GPMSAccessControl.get_student_for_user(user)
+            is_member = student and team.members.filter(
+                fk_student_id=student.id,
                 status=MemberStatusChoices.ACTIVE,
                 is_deleted=False,
             ).exists()
@@ -474,19 +493,22 @@ class ProjectTeamMVS(GPMSScopedMVS):
         """طلبات الانضمام للفريق مرتبة حسب الأسبقية FIFO (مع عزل الطالب)"""
         team = self.get_object()
         user = request.user
-        requests_qs = team.join_requests.filter(is_deleted=False).order_by('submitted_at', 'id')
+        requests_qs = team.join_requests.filter(is_deleted=False).select_related(
+            'fk_student',
+            'fk_student_batch__fk_batch__fk_specialization__fk_section',
+        ).order_by('submitted_at', 'id')
         if not _is_privileged_user(user) and _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return ResponseHandler.success(data=[])
             is_rep = team.members.filter(
-                fk_student_id=s_dto.student_id,
+                fk_student_id=student.id,
                 status=MemberStatusChoices.ACTIVE,
                 is_representative=True,
                 is_deleted=False,
             ).exists()
             if not is_rep:
-                requests_qs = requests_qs.filter(fk_student_id=s_dto.student_id)
+                requests_qs = requests_qs.filter(fk_student_id=student.id)
         return ResponseHandler.success(
             data=TeamJoinRequestSerializer(requests_qs, many=True).data
         )
@@ -495,7 +517,11 @@ class ProjectTeamMVS(GPMSScopedMVS):
 class TeamMemberMVS(GPMSScopedMVS):
     queryset = TeamMember.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project').order_by('fk_team_id', '-is_representative', 'joined_at', 'id')
+    ).select_related(
+        'fk_team__fk_project',
+        'fk_student',
+        'fk_student_batch__fk_batch__fk_specialization__fk_section',
+    ).order_by('fk_team_id', '-is_representative', 'joined_at', 'id')
     serializer_class = TeamMemberSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
 
@@ -516,12 +542,12 @@ class TeamMemberMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             active_team_ids = list(
                 TeamMember.objects.filter(
-                    fk_student_id=s_dto.student_id,
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_deleted=False,
                 ).values_list('fk_team_id', flat=True)
@@ -531,10 +557,10 @@ class TeamMemberMVS(GPMSScopedMVS):
             return qs.filter(fk_team_id__in=active_team_ids)
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -573,7 +599,11 @@ class TeamMemberMVS(GPMSScopedMVS):
 class TeamJoinRequestMVS(GPMSScopedMVS):
     queryset = TeamJoinRequest.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project').order_by('submitted_at', 'id')
+    ).select_related(
+        'fk_team__fk_project',
+        'fk_student',
+        'fk_student_batch__fk_batch__fk_specialization__fk_section',
+    ).order_by('submitted_at', 'id')
     serializer_class = TeamJoinRequestSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
 
@@ -587,27 +617,27 @@ class TeamJoinRequestMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             rep_team_ids = list(
                 TeamMember.objects.filter(
-                    fk_student_id=s_dto.student_id,
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_representative=True,
                     is_deleted=False,
                 ).values_list('fk_team_id', flat=True)
             )
-            q = Q(fk_student_id=s_dto.student_id)
+            q = Q(fk_student_id=student.id)
             if rep_team_ids:
                 q |= Q(fk_team_id__in=rep_team_ids)
             return qs.filter(q).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -698,7 +728,11 @@ class TeamJoinRequestMVS(GPMSScopedMVS):
 class TeamWithdrawalRequestMVS(GPMSScopedMVS):
     queryset = TeamWithdrawalRequest.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project', 'fk_member').order_by('-created_at')
+    ).select_related(
+        'fk_team__fk_project',
+        'fk_member__fk_student',
+        'fk_member__fk_student_batch',
+    ).order_by('-created_at')
     serializer_class = TeamWithdrawalRequestSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
 
@@ -712,27 +746,27 @@ class TeamWithdrawalRequestMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             rep_team_ids = list(
                 TeamMember.objects.filter(
-                    fk_student_id=s_dto.student_id,
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_representative=True,
                     is_deleted=False,
                 ).values_list('fk_team_id', flat=True)
             )
-            q = Q(fk_member__fk_student_id=s_dto.student_id)
+            q = Q(fk_member__fk_student_id=student.id)
             if rep_team_ids:
                 q |= Q(fk_team_id__in=rep_team_ids)
             return qs.filter(q).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -832,12 +866,12 @@ class TeamDecisionLogMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             active_team_ids = list(
                 TeamMember.objects.filter(
-                    fk_student_id=s_dto.student_id,
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_deleted=False,
                 ).values_list('fk_team_id', flat=True)
@@ -847,10 +881,10 @@ class TeamDecisionLogMVS(GPMSScopedMVS):
             return qs.filter(fk_team_id__in=active_team_ids)
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -868,7 +902,11 @@ class TeamDecisionLogMVS(GPMSScopedMVS):
 class TeamInvitationMVS(GPMSScopedMVS):
     queryset = TeamInvitation.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project', 'fk_invited_by').order_by('-created_at', '-id')
+    ).select_related(
+        'fk_team__fk_project',
+        'fk_invited_student',
+        'fk_invited_by',
+    ).order_by('-created_at', '-id')
     serializer_class = TeamInvitationSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
 
@@ -882,27 +920,27 @@ class TeamInvitationMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             rep_team_ids = list(
                 TeamMember.objects.filter(
-                    fk_student_id=s_dto.student_id,
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_representative=True,
                     is_deleted=False,
                 ).values_list('fk_team_id', flat=True)
             )
-            q = Q(fk_invited_student_id=s_dto.student_id)
+            q = Q(fk_invited_student_id=student.id)
             if rep_team_ids:
                 q |= Q(fk_team_id__in=rep_team_ids)
             return qs.filter(q).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -977,4 +1015,3 @@ class TeamInvitationMVS(GPMSScopedMVS):
             data=TeamInvitationSerializer(invitation, context={'request': request}).data,
             message='تم إلغاء دعوة الانضمام',
         )
-

@@ -31,7 +31,6 @@ from gpms.choices import (
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .eligibility_service import EligibilityService
-from .ums_queries import UMSDataService
 
 
 class SuggestionService:
@@ -55,13 +54,15 @@ class SuggestionService:
         validated_data.pop('fk_specialization', None)
 
         if GPMSAccessControl.is_central_actor(actor_user) and explicit_student_id:
-            student_dto = EligibilityService.require_eligible_student(int(explicit_student_id))
+            sb = EligibilityService.require_eligible_student(int(explicit_student_id))
         else:
-            student_dto = EligibilityService.require_eligible_student(actor_user)
+            sb = EligibilityService.require_eligible_student(actor_user)
 
-        validated_data['fk_student_id'] = student_dto.student_id
-        validated_data['fk_student_batch_id'] = student_dto.student_batch_id or None
-        validated_data['fk_specialization_id'] = student_dto.specialization_id or None
+        spec = EligibilityService.get_specialization(sb)
+        branch_id = EligibilityService.get_branch_id(sb)
+        validated_data['fk_student_id'] = sb.fk_student_id
+        validated_data['fk_student_batch_id'] = sb.id
+        validated_data['fk_specialization_id'] = spec.id if spec else None
         validated_data['status'] = SuggestionStatusChoices.PENDING
         validated_data.pop('fk_approved_project', None)
         validated_data.pop('fk_reviewer', None)
@@ -75,12 +76,12 @@ class SuggestionService:
             entity_type='StudentSuggestion',
             entity_id=suggestion.id,
             new_values={
-                'student_id': student_dto.student_id,
+                'student_id': sb.fk_student_id,
                 'title': suggestion.title,
                 'status': suggestion.status,
             },
             reason='تقديم فكرة مشروع من طالب',
-            branch_id=student_dto.branch_id,
+            branch_id=branch_id,
             request=request,
         )
         return suggestion
@@ -106,7 +107,10 @@ class SuggestionService:
         """
         suggestion = StudentSuggestion.objects.select_for_update().get(pk=suggestion.pk)
 
-        student_dto = UMSDataService.get_student_by_id(suggestion.fk_student_id)
+        sb = EligibilityService.get_current_student_batch(suggestion.fk_student_id)
+        stu_branch_id = EligibilityService.get_branch_id(sb) if sb else None
+        stu_section_id = EligibilityService.get_section_id(sb) if sb else None
+        stu_level_number = EligibilityService.get_level_number(sb) if sb else None
         if not GPMSAccessControl.is_central_actor(actor_user):
             GPMSAccessControl.require_roles(
                 actor_user,
@@ -119,11 +123,11 @@ class SuggestionService:
             allowed_branches = GPMSAccessControl.get_user_branch_ids(actor_user)
             if not allowed_branches:
                 raise PermissionDenied('حساب المراجع غير مرتبط بنطاق جامعة/كلية صالح.')
-            if student_dto and student_dto.branch_id and student_dto.branch_id not in allowed_branches:
+            if stu_branch_id and stu_branch_id not in allowed_branches:
                 raise PermissionDenied('لا يمكنك مراجعة فكرة طالب خارج نطاق جامعتك/كليتك.')
-            if student_dto and GPMSRoleChoices.R05_DEPT_HEAD in GPMSAccessControl.get_user_roles(actor_user) and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in GPMSAccessControl.get_user_roles(actor_user):
+            if sb and GPMSRoleChoices.R05_DEPT_HEAD in GPMSAccessControl.get_user_roles(actor_user) and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in GPMSAccessControl.get_user_roles(actor_user):
                 GPMSAccessControl.require_department_head_for_section(
-                    actor_user, student_dto.section_id, branch_id=student_dto.branch_id
+                    actor_user, stu_section_id, branch_id=stu_branch_id
                 )
 
         if suggestion.status == SuggestionStatusChoices.CONVERTED or suggestion.fk_approved_project_id:
@@ -172,10 +176,7 @@ class SuggestionService:
                 raise ValidationException('يجب توفر نوع المخرج والمسار الإرشادي لتحويل الفكرة إلى مسودة مشروع.')
 
             proj_number = defaults.get('number') or f"PRJ-ST-{suggestion.id:03d}-{uuid.uuid4().hex[:3].upper()}"
-            org_id = (
-                (student_dto.branch_id if student_dto else None)
-                or getattr(actor_user, 'fk_organization_id', None)
-            )
+            org_id = stu_branch_id or getattr(actor_user, 'fk_organization_id', None)
 
             draft_project = SuggestedProject.objects.create(
                 number=proj_number,
@@ -211,10 +212,10 @@ class SuggestionService:
                     fk_project=draft_project,
                     fk_branch_id=org_id,
                 )
-            if student_dto and student_dto.level_number:
+            if stu_level_number:
                 SuggestedProjectLevel.objects.get_or_create(
                     fk_project=draft_project,
-                    level_number=student_dto.level_number,
+                    level_number=stu_level_number,
                 )
 
             SuggestedProjectRevision.objects.create(
@@ -254,7 +255,7 @@ class SuggestionService:
                 'fk_approved_project_id': suggestion.fk_approved_project_id,
             },
             reason=admin_feedback,
-            branch_id=student_dto.branch_id if student_dto else None,
+            branch_id=stu_branch_id,
             request=request,
         )
         return suggestion
@@ -275,13 +276,13 @@ class SuggestionService:
         suggestion = StudentSuggestion.objects.select_for_update().get(pk=suggestion.pk)
 
         if not GPMSAccessControl.is_central_actor(actor_user):
-            student_dto = EligibilityService.require_eligible_student(actor_user)
-            if student_dto.student_id != suggestion.fk_student_id:
+            sb = EligibilityService.require_eligible_student(actor_user)
+            if sb.fk_student_id != suggestion.fk_student_id:
                 raise PermissionDenied('لا يمكنك تعديل أو إعادة إرسال فكرة طالب آخر.')
-            branch_id = student_dto.branch_id
+            branch_id = EligibilityService.get_branch_id(sb)
         else:
-            dto = UMSDataService.get_student_by_id(suggestion.fk_student_id)
-            branch_id = dto.branch_id if dto else None
+            sb = EligibilityService.get_current_student_batch(suggestion.fk_student_id)
+            branch_id = EligibilityService.get_branch_id(sb) if sb else None
 
         if suggestion.status != SuggestionStatusChoices.CHANGES_REQUESTED:
             raise ValidationException(

@@ -1,9 +1,9 @@
 """gpms/serializers/grading.py"""
 from decimal import Decimal
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import GradeScheme, TeamGradeRecord, StudentIndividualGrade
-from gpms.services import GradingService, UMSDataService
+from gpms.services import GradingService
 
 
 class GradeSchemeSerializer(GPMSBaseSerializer):
@@ -42,12 +42,18 @@ class StudentIndividualGradeSerializer(GPMSBaseSerializer):
         read_only_fields = ['final_score', 'letter_grade', 'is_passed']
 
     def get_student_name(self, obj):
-        dto = UMSDataService.get_student_by_id(obj.fk_student_id)
-        return dto.full_name_ar if dto else f"طالب #{obj.fk_student_id}"
+        stu = getattr(obj, 'fk_student', None)
+        return stu.full_name_ar if stu and stu.full_name_ar else f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = UMSDataService.get_student_by_id(obj.fk_student_id)
-        return dto.academic_no if dto else str(obj.fk_student_id)
+        member = getattr(obj, 'fk_team_member', None)
+        sb = getattr(member, 'fk_student_batch', None) if member else None
+        if sb and sb.academic_no:
+            return sb.academic_no
+        stu = getattr(obj, 'fk_student', None)
+        if stu and stu.academice_no:
+            return stu.academice_no
+        return str(obj.fk_student_id)
 
 
 class TeamGradeRecordSerializer(GPMSBaseSerializer):
@@ -87,9 +93,7 @@ class TeamGradeRecordSerializer(GPMSBaseSerializer):
         return ''
 
     def get_ratified_by_name(self, obj):
-        if obj.fk_ratified_by:
-            return UMSDataService.format_user_name(obj.fk_ratified_by)
-        return ''
+        return format_user_name(obj.fk_ratified_by) if obj.fk_ratified_by else ''
 
     def get_student_grades(self, obj):
         active_rows = [sg for sg in obj.student_grades.all() if not sg.is_deleted]

@@ -28,7 +28,7 @@ from gpms.serializers import (
     TeamProgressUpdateSerializer,
     SharedServiceSerializer,
 )
-from gpms.services import ExecutionService, UMSDataService
+from gpms.services import ExecutionService
 
 class RoadmapTemplateMVS(GPMSScopedMVS):
     queryset = RoadmapTemplate.objects.filter(
@@ -97,7 +97,12 @@ class YearlyRoadmapPhaseMVS(GPMSScopedMVS):
 class TeamProgressUpdateMVS(GPMSScopedMVS):
     queryset = TeamProgressUpdate.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project', 'fk_yearly_roadmap_phase').order_by('-created_at')
+    ).select_related(
+        'fk_team__fk_project',
+        'fk_yearly_roadmap_phase',
+        'fk_submitted_by_student',
+        'fk_reviewed_by_employee',
+    ).order_by('-created_at')
     serializer_class = TeamProgressUpdateSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
 
@@ -111,19 +116,19 @@ class TeamProgressUpdateMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             return qs.filter(
-                fk_team__members__fk_student_id=s_dto.student_id,
+                fk_team__members__fk_student_id=student.id,
                 fk_team__members__is_deleted=False,
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:

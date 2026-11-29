@@ -1,7 +1,6 @@
 """
-gpms/views/choices_api.py
-نقطة استعلام موحدة للخيارات (Choices) مع قائمة بيضاء صارمة لـ models.Choices فقط.
-تمنع الوصول لأي رموز اعتباطية في globals() مثل APIView أو ResponseHandler.
+gpms/apis/choices.py
+نقطة استعلام موحدة لخيارات GPMS (Choices) مع قائمة بيضاء صارمة لـ models.Choices فقط.
 """
 import inspect
 from django.db import models
@@ -37,14 +36,14 @@ ALLOWED_CHOICES_MAP = _build_choices_whitelist()
 
 
 def get_choices_to_list(choices):
-    data_list = []
-    for choice in choices:
-        data_list.append({
+    return [
+        {
             'id': choice,
             'name': choice.label,
             'key': choice.name,
-        })
-    return data_list
+        }
+        for choice in choices
+    ]
 
 
 class GetChoicesAPIView(APIView):

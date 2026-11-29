@@ -9,7 +9,6 @@ from gpms.models import (
     TeamProgressUpdate,
     SharedService,
 )
-from gpms.services import UMSDataService
 
 
 class MasterRoadmapPhaseSerializer(GPMSBaseSerializer):
@@ -56,7 +55,7 @@ class YearlyRoadmapSerializer(GPMSBaseSerializer):
     def get_academic_year_name(self, obj):
         if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
             return str(obj.fk_academic_year.year_m)
-        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
+        return str(obj.fk_academic_year_id or '')
 
 
 class TeamProgressUpdateSerializer(GPMSBaseSerializer):

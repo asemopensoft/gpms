@@ -38,7 +38,6 @@ from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
 from .settings_service import SettingsService
-from .ums_queries import UMSDataService
 from .eligibility_service import EligibilityService
 
 
@@ -58,18 +57,21 @@ class TeamService:
 
     @classmethod
     def _resolve_active_member_sections(cls, team: ProjectTeam) -> Set[int]:
-        student_ids = list(
-            team.members.filter(
-                status=MemberStatusChoices.ACTIVE,
-                is_deleted=False,
-            ).values_list('fk_student_id', flat=True)
+        members = team.members.filter(
+            status=MemberStatusChoices.ACTIVE,
+            is_deleted=False,
+        ).select_related(
+            'fk_student_batch__fk_batch__fk_specialization',
+            'fk_student__fk_coordinations_specialization',
         )
-        students_map = UMSDataService.get_students_map(student_ids)
         sections: Set[int] = set()
-        for sid in student_ids:
-            dto = students_map.get(sid)
-            if dto and dto.section_id:
-                sections.add(dto.section_id)
+        for m in members:
+            spec = (
+                getattr(getattr(getattr(m, 'fk_student_batch', None), 'fk_batch', None), 'fk_specialization', None)
+                or getattr(getattr(m, 'fk_student', None), 'fk_coordinations_specialization', None)
+            )
+            if spec and spec.fk_section_id:
+                sections.add(spec.fk_section_id)
         return sections
 
     @classmethod
@@ -193,17 +195,19 @@ class TeamService:
         إنشاء فريق جديد على مشروع منشور من قبل طالب مؤهل، وتعيينه ممثلاً للفريق تلقائياً.
         """
         target_user_or_id = student_id if (student_id and GPMSAccessControl.is_central_actor(actor_user)) else actor_user
-        student_dto = EligibilityService.require_eligible_student(target_user_or_id)
+        sb = EligibilityService.require_eligible_student(target_user_or_id)
+        stu_branch_id = EligibilityService.get_branch_id(sb)
+        stu_section_id = EligibilityService.get_section_id(sb)
 
         project = SuggestedProject.objects.select_for_update().get(pk=project.pk)
-        EligibilityService.check_project_eligibility(student_dto, project)
-        EligibilityService.check_no_active_membership(student_dto.student_id, lock=True)
+        EligibilityService.check_project_eligibility(sb, project)
+        EligibilityService.check_no_active_membership(sb.fk_student_id, lock=True)
 
         team = ProjectTeam.objects.create(
             fk_project=project,
-            fk_branch_id=student_dto.branch_id,
-            fk_section_id=student_dto.section_id or None,
-            fk_academic_year_id=student_dto.academic_year_id or SettingsService.get_current_academic_year_id(branch_id=student_dto.branch_id),
+            fk_branch_id=stu_branch_id,
+            fk_section_id=stu_section_id or None,
+            fk_academic_year_id=sb.fk_academic_year_id or SettingsService.get_current_academic_year_id(branch_id=stu_branch_id),
             min_size_at_creation=project.min_team_size,
             capacity_snapshot=project.max_team_size,
             status=TeamStatusChoices.FORMING,
@@ -212,8 +216,8 @@ class TeamService:
 
         TeamMember.objects.create(
             fk_team=team,
-            fk_student_id=student_dto.student_id,
-            fk_student_batch_id=student_dto.student_batch_id or None,
+            fk_student_id=sb.fk_student_id,
+            fk_student_batch_id=sb.id,
             status=MemberStatusChoices.ACTIVE,
             is_representative=True,
             joined_at=timezone.now(),
@@ -230,7 +234,7 @@ class TeamService:
             entity_id=team.id,
             new_values={
                 'project_id': project.id,
-                'representative_student_id': student_dto.student_id,
+                'representative_student_id': sb.fk_student_id,
                 'status': team.status,
             },
             reason='تشكيل فريق مشروع جديد بواسطة الطالب',
@@ -261,8 +265,8 @@ class TeamService:
             )
 
         target_user_or_id = student_id if (student_id and GPMSAccessControl.is_central_actor(actor_user)) else actor_user
-        student_dto = EligibilityService.require_eligible_student(target_user_or_id)
-        EligibilityService.check_team_compatibility(student_dto, team, lock_membership=True)
+        sb = EligibilityService.require_eligible_student(target_user_or_id)
+        EligibilityService.check_team_compatibility(sb, team, lock_membership=True)
 
         # P2: فحص سياسة إلزامية الدعوة المسبقة عند الانضمام المباشر (REQUIRE_TEAM_INVITATION)
         matched_invitation = None
@@ -272,7 +276,7 @@ class TeamService:
         ):
             matched_invitation = TeamInvitation.objects.select_for_update().filter(
                 fk_team=team,
-                fk_invited_student_id=student_dto.student_id,
+                fk_invited_student_id=sb.fk_student_id,
                 status=InvitationStatusChoices.PENDING,
                 is_deleted=False,
             ).first()
@@ -289,12 +293,12 @@ class TeamService:
 
         existing_member = TeamMember.objects.filter(
             fk_team=team,
-            fk_student_id=student_dto.student_id,
+            fk_student_id=sb.fk_student_id,
         ).first()
 
         if existing_member:
             existing_member.status = MemberStatusChoices.ACTIVE
-            existing_member.fk_student_batch_id = student_dto.student_batch_id or None
+            existing_member.fk_student_batch_id = sb.id
             existing_member.is_representative = not has_rep
             existing_member.is_deleted = False
             existing_member.joined_at = timezone.now()
@@ -304,8 +308,8 @@ class TeamService:
         else:
             member = TeamMember.objects.create(
                 fk_team=team,
-                fk_student_id=student_dto.student_id,
-                fk_student_batch_id=student_dto.student_batch_id or None,
+                fk_student_id=sb.fk_student_id,
+                fk_student_batch_id=sb.id,
                 status=MemberStatusChoices.ACTIVE,
                 is_representative=not has_rep,
                 joined_at=timezone.now(),
@@ -326,7 +330,7 @@ class TeamService:
             entity_type='ProjectTeam',
             entity_id=team.id,
             new_values={
-                'student_id': student_dto.student_id,
+                'student_id': sb.fk_student_id,
                 'active_members_count': team.active_members_count,
                 'team_status': team.status,
             },
@@ -490,15 +494,18 @@ class TeamService:
             raise ValidationException('لا يمكن اعتماد الفريق بدون تعيين مشرف أكاديمي (BR17).')
 
         supervisor_employee_id = int(supervisor_employee_id)
-        if not UMSDataService.is_valid_supervisor(supervisor_employee_id, branch_id=team.fk_branch_id):
+        if not GPMSAccessControl.is_valid_supervisor_employee(supervisor_employee_id, branch_id=team.fk_branch_id):
             raise ValidationException(
                 f'المعرف المحدد (#{supervisor_employee_id}) لا يعود لمشرف أكاديمي مؤهل في هذه الجامعة.'
             )
 
         # التحقق من الحد الأقصى للفرق النشطة لكل مشرف (MAX_TEAMS_PER_SUPERVISOR)
         max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=team.fk_branch_id)
-        active_counts = UMSDataService.get_supervisor_active_team_counts()
-        current_load = active_counts.get(supervisor_employee_id, 0)
+        current_load = ProjectTeam.objects.filter(
+            is_deleted=False,
+            fk_supervisor_employee_id=supervisor_employee_id,
+            status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS],
+        ).count()
         if current_load >= max_teams_limit:
             raise ValidationException(
                 f'تجاوز المشرف الأكاديمي (#{supervisor_employee_id}) الحد الأقصى للفرق النشطة المسموح بها ({max_teams_limit}).'
@@ -607,14 +614,18 @@ class TeamService:
         if new_supervisor_id == old_supervisor_id:
             raise ValidationException('المشرف المختار هو المشرف الحالي للفريق بالفعل.')
 
-        if not UMSDataService.is_valid_supervisor(new_supervisor_id, branch_id=team.fk_branch_id):
+        if not GPMSAccessControl.is_valid_supervisor_employee(new_supervisor_id, branch_id=team.fk_branch_id):
             raise ValidationException(
                 f'المعرف المحدد (#{new_supervisor_id}) لا يعود لمشرف أكاديمي مؤهل في هذه الجامعة.'
             )
 
         max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=team.fk_branch_id)
-        active_counts = UMSDataService.get_supervisor_active_team_counts()
-        if active_counts.get(new_supervisor_id, 0) >= max_teams_limit:
+        new_sup_load = ProjectTeam.objects.filter(
+            is_deleted=False,
+            fk_supervisor_employee_id=new_supervisor_id,
+            status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS],
+        ).count()
+        if new_sup_load >= max_teams_limit:
             raise ValidationException(
                 f'تجاوز المشرف الأكاديمي (#{new_supervisor_id}) الحد الأقصى للفرق النشطة المسموح بها ({max_teams_limit}).'
             )
@@ -818,10 +829,10 @@ class TeamService:
 
         resolved_student_id = student_id if (student_id and GPMSAccessControl.is_central_actor(actor_user)) else None
         if not resolved_student_id:
-            s_dto = UMSDataService.get_student_by_user(actor_user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if not student:
                 raise PermissionDenied('حساب المستخدم غير مرتبط بسجل طالب صالح.')
-            resolved_student_id = s_dto.student_id
+            resolved_student_id = student.id
 
         member = TeamMember.objects.select_for_update().filter(
             fk_team=team,
@@ -956,12 +967,12 @@ class TeamService:
             raise ValidationException('لا يمكن تقديم طلب انضمام لفريق مكتمل أو مؤرشف أو مرفوض.')
 
         target_user_or_id = student_id if (student_id and GPMSAccessControl.is_central_actor(actor_user)) else actor_user
-        student_dto = EligibilityService.require_eligible_student(target_user_or_id)
-        EligibilityService.check_team_compatibility(student_dto, team, lock_membership=True)
+        sb = EligibilityService.require_eligible_student(target_user_or_id)
+        EligibilityService.check_team_compatibility(sb, team, lock_membership=True)
 
         already_pending = TeamJoinRequest.objects.filter(
             fk_team=team,
-            fk_student_id=student_dto.student_id,
+            fk_student_id=sb.fk_student_id,
             status=JoinRequestStatusChoices.PENDING,
             is_deleted=False,
         ).exists()
@@ -970,8 +981,8 @@ class TeamService:
 
         join_req = TeamJoinRequest.objects.create(
             fk_team=team,
-            fk_student_id=student_dto.student_id,
-            fk_student_batch_id=student_dto.student_batch_id or None,
+            fk_student_id=sb.fk_student_id,
+            fk_student_batch_id=sb.id,
             reason=reason or '',
             status=JoinRequestStatusChoices.PENDING,
             submitted_at=timezone.now(),
@@ -982,7 +993,7 @@ class TeamService:
             action='SUBMIT_JOIN_REQUEST',
             entity_type='TeamJoinRequest',
             entity_id=join_req.id,
-            new_values={'team_id': team.id, 'student_id': student_dto.student_id},
+            new_values={'team_id': team.id, 'student_id': sb.fk_student_id},
             reason=reason,
             branch_id=team.fk_branch_id,
             request=request,
@@ -991,12 +1002,13 @@ class TeamService:
         chair_uids = NotificationService.get_branch_chairs_and_admins_user_ids(
             branch_id=team.fk_branch_id, section_id=team.fk_section_id
         )
+        stu_name = sb.fk_student.full_name_ar if sb.fk_student else f'#{sb.fk_student_id}'
         NotificationService.notify(
             recipients=([rep_uid] if rep_uid else []) + chair_uids,
             title_ar=f'طلب انضمام جديد للفريق #{team.id}',
             title_en=f'New Join Request for Team #{team.id}',
-            body_ar=f'تقدم الطالب ({student_dto.full_name_ar}) بطلب انضمام إلى الفريق #{team.id}.',
-            body_en=f'Student {student_dto.full_name_ar} submitted a join request for Team #{team.id}.',
+            body_ar=f'تقدم الطالب ({stu_name}) بطلب انضمام إلى الفريق #{team.id}.',
+            body_en=f'Student {stu_name} submitted a join request for Team #{team.id}.',
             category=NotificationCategoryChoices.TEAM,
             severity=NotificationSeverityChoices.INFO,
             action_route='gpms-join-requests',
@@ -1078,8 +1090,8 @@ class TeamService:
                     'يوجد طلب انضمام أقدم معلق لهذا الفريق؛ يجب البت في الطلبات حسب أسبقية التقديم (FIFO - BR19).'
                 )
 
-            student_dto = EligibilityService.require_eligible_student(join_request.fk_student_id)
-            EligibilityService.check_team_compatibility(student_dto, team, lock_membership=True)
+            sb = EligibilityService.require_eligible_student(join_request.fk_student_id)
+            EligibilityService.check_team_compatibility(sb, team, lock_membership=True)
 
             has_rep = team.members.filter(
                 status=MemberStatusChoices.ACTIVE,
@@ -1089,11 +1101,11 @@ class TeamService:
 
             existing_member = TeamMember.objects.filter(
                 fk_team=team,
-                fk_student_id=student_dto.student_id,
+                fk_student_id=sb.fk_student_id,
             ).first()
             if existing_member:
                 existing_member.status = MemberStatusChoices.ACTIVE
-                existing_member.fk_student_batch_id = student_dto.student_batch_id or None
+                existing_member.fk_student_batch_id = sb.id
                 existing_member.is_representative = not has_rep
                 existing_member.is_deleted = False
                 existing_member.joined_at = timezone.now()
@@ -1102,8 +1114,8 @@ class TeamService:
             else:
                 TeamMember.objects.create(
                     fk_team=team,
-                    fk_student_id=student_dto.student_id,
-                    fk_student_batch_id=student_dto.student_batch_id or None,
+                    fk_student_id=sb.fk_student_id,
+                    fk_student_batch_id=sb.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_representative=not has_rep,
                     joined_at=timezone.now(),
@@ -1194,8 +1206,8 @@ class TeamService:
             raise ValidationException('لا يمكن إلغاء طلب الانضمام لأنه تم البت فيه مسبقاً.')
 
         if not GPMSAccessControl.is_central_actor(actor_user):
-            student_dto = UMSDataService.get_student_by_user(actor_user)
-            if not student_dto or student_dto.student_id != join_request.fk_student_id:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if not student or student.id != join_request.fk_student_id:
                 raise PermissionDenied('لا يمكنك إلغاء طلب انضمام لا يخصك.')
 
         join_request.status = JoinRequestStatusChoices.CANCELLED
@@ -1340,10 +1352,10 @@ class TeamService:
                 pk=member_id, is_deleted=False
             ).first()
         else:
-            student_dto = UMSDataService.get_student_by_user(actor_user)
-            if student_dto:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if student:
                 qs = TeamMember.objects.select_for_update().select_related('fk_team').filter(
-                    fk_student_id=student_dto.student_id,
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_deleted=False,
                 )
@@ -1355,8 +1367,8 @@ class TeamService:
             raise ValidationException('لم يتم العثور على عضوية نشطة للطالب لتقديم طلب الانسحاب.')
 
         if not GPMSAccessControl.is_central_actor(actor_user):
-            student_dto = UMSDataService.get_student_by_user(actor_user)
-            if not student_dto or student_dto.student_id != member.fk_student_id:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if not student or student.id != member.fk_student_id:
                 raise PermissionDenied('لا يمكنك تقديم طلب انسحاب نيابة عن طالب آخر.')
 
         team = ProjectTeam.objects.select_for_update().select_related('fk_project').get(pk=member.fk_team_id)
@@ -1532,8 +1544,8 @@ class TeamService:
             raise ValidationException('لا يمكن إلغاء طلب الانسحاب لأنه تم البت فيه مسبقاً.')
 
         if not GPMSAccessControl.is_central_actor(actor_user):
-            student_dto = UMSDataService.get_student_by_user(actor_user)
-            if not student_dto or not withdrawal_request.fk_member or student_dto.student_id != withdrawal_request.fk_member.fk_student_id:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if not student or not withdrawal_request.fk_member or student.id != withdrawal_request.fk_member.fk_student_id:
                 raise PermissionDenied('لا يمكنك إلغاء طلب انسحاب لا يخصك.')
 
         withdrawal_request.status = WithdrawalRequestStatusChoices.CANCELLED
@@ -1582,12 +1594,12 @@ class TeamService:
             GPMSAccessControl.require_team_representative(actor_user, team)
 
         invited_student_id = int(invited_student_id)
-        student_dto = EligibilityService.require_eligible_student(invited_student_id)
-        EligibilityService.check_team_compatibility(student_dto, team, lock_membership=True)
+        sb = EligibilityService.require_eligible_student(invited_student_id)
+        EligibilityService.check_team_compatibility(sb, team, lock_membership=True)
 
         already_pending = TeamInvitation.objects.filter(
             fk_team=team,
-            fk_invited_student_id=student_dto.student_id,
+            fk_invited_student_id=sb.fk_student_id,
             status=InvitationStatusChoices.PENDING,
             is_deleted=False,
         ).exists()
@@ -1596,7 +1608,7 @@ class TeamService:
 
         invitation = TeamInvitation.objects.create(
             fk_team=team,
-            fk_invited_student_id=student_dto.student_id,
+            fk_invited_student_id=sb.fk_student_id,
             fk_invited_by=actor_user if getattr(actor_user, 'is_authenticated', False) else None,
             status=InvitationStatusChoices.PENDING,
             message=(message or '').strip(),
@@ -1607,13 +1619,13 @@ class TeamService:
             action='SEND_TEAM_INVITATION',
             entity_type='TeamInvitation',
             entity_id=invitation.id,
-            new_values={'team_id': team.id, 'invited_student_id': student_dto.student_id},
+            new_values={'team_id': team.id, 'invited_student_id': sb.fk_student_id},
             reason='إرسال دعوة انضمام للفريق',
             branch_id=team.fk_branch_id,
             request=request,
         )
 
-        student_uid = NotificationService.get_student_user_id(student_dto.student_id)
+        student_uid = NotificationService.get_student_user_id(sb.fk_student_id)
         NotificationService.notify(
             recipients=[student_uid] if student_uid else [],
             title_ar=f'دعوة انضمام إلى الفريق #{team.id}',
@@ -1643,18 +1655,16 @@ class TeamService:
             raise ValidationException('تم البت في هذه الدعوة مسبقاً ولا يمكن قبولها.')
 
         if not GPMSAccessControl.is_central_actor(actor_user):
-            student_dto = UMSDataService.get_student_by_user(actor_user)
-            if not student_dto or student_dto.student_id != invitation.fk_invited_student_id:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if not student or student.id != invitation.fk_invited_student_id:
                 raise PermissionDenied('لا يمكنك قبول دعوة غير موجهة إليك.')
-        else:
-            student_dto = EligibilityService.require_eligible_student(invitation.fk_invited_student_id)
 
         team = ProjectTeam.objects.select_for_update().select_related('fk_project').get(pk=invitation.fk_team_id)
         if team.status != TeamStatusChoices.FORMING:
             raise ValidationException('لم يعد الفريق في مرحلة التشكيل (FORMING) ولا يمكن قبول الدعوة.')
 
-        student_dto = EligibilityService.require_eligible_student(invitation.fk_invited_student_id)
-        EligibilityService.check_team_compatibility(student_dto, team, lock_membership=True)
+        sb = EligibilityService.require_eligible_student(invitation.fk_invited_student_id)
+        EligibilityService.check_team_compatibility(sb, team, lock_membership=True)
 
         has_rep = team.members.filter(
             status=MemberStatusChoices.ACTIVE,
@@ -1664,11 +1674,11 @@ class TeamService:
 
         existing_member = TeamMember.objects.filter(
             fk_team=team,
-            fk_student_id=student_dto.student_id,
+            fk_student_id=sb.fk_student_id,
         ).first()
         if existing_member:
             existing_member.status = MemberStatusChoices.ACTIVE
-            existing_member.fk_student_batch_id = student_dto.student_batch_id or None
+            existing_member.fk_student_batch_id = sb.id
             existing_member.is_representative = not has_rep
             existing_member.is_deleted = False
             existing_member.joined_at = timezone.now()
@@ -1677,8 +1687,8 @@ class TeamService:
         else:
             TeamMember.objects.create(
                 fk_team=team,
-                fk_student_id=student_dto.student_id,
-                fk_student_batch_id=student_dto.student_batch_id or None,
+                fk_student_id=sb.fk_student_id,
+                fk_student_batch_id=sb.id,
                 status=MemberStatusChoices.ACTIVE,
                 is_representative=not has_rep,
                 joined_at=timezone.now(),
@@ -1691,7 +1701,7 @@ class TeamService:
 
         # إلغاء أي دعوات معلقة أخرى لنفس الطالب على فرق أخرى
         TeamInvitation.objects.filter(
-            fk_invited_student_id=student_dto.student_id,
+            fk_invited_student_id=sb.fk_student_id,
             status=InvitationStatusChoices.PENDING,
             is_deleted=False,
         ).exclude(pk=invitation.pk).update(
@@ -1708,19 +1718,20 @@ class TeamService:
             action='ACCEPT_TEAM_INVITATION',
             entity_type='TeamInvitation',
             entity_id=invitation.id,
-            new_values={'team_id': team.id, 'student_id': student_dto.student_id, 'team_status': team.status},
+            new_values={'team_id': team.id, 'student_id': sb.fk_student_id, 'team_status': team.status},
             reason='قبول دعوة الانضمام للفريق',
             branch_id=team.fk_branch_id,
             request=request,
         )
 
         rep_uid = NotificationService.get_team_representative_user_id(team)
+        stu_name = sb.fk_student.full_name_ar if sb.fk_student else f'#{sb.fk_student_id}'
         NotificationService.notify(
             recipients=[rep_uid] if rep_uid else [],
             title_ar=f'تم قبول دعوتك للانضمام للفريق #{team.id}',
             title_en=f'Team #{team.id} Invitation Accepted',
-            body_ar=f'قبل الطالب ({student_dto.full_name_ar}) دعوتك وانضم إلى الفريق #{team.id}.',
-            body_en=f'Student {student_dto.full_name_ar} accepted your invitation to Team #{team.id}.',
+            body_ar=f'قبل الطالب ({stu_name}) دعوتك وانضم إلى الفريق #{team.id}.',
+            body_en=f'Student {stu_name} accepted your invitation to Team #{team.id}.',
             category=NotificationCategoryChoices.TEAM,
             severity=NotificationSeverityChoices.SUCCESS,
             action_route='gpms-teams',
@@ -1743,8 +1754,8 @@ class TeamService:
             raise ValidationException('تم البت في هذه الدعوة مسبقاً.')
 
         if not GPMSAccessControl.is_central_actor(actor_user):
-            student_dto = UMSDataService.get_student_by_user(actor_user)
-            if not student_dto or student_dto.student_id != invitation.fk_invited_student_id:
+            student = GPMSAccessControl.get_student_for_user(actor_user)
+            if not student or student.id != invitation.fk_invited_student_id:
                 raise PermissionDenied('لا يمكنك رفض دعوة غير موجهة إليك.')
 
         invitation.status = InvitationStatusChoices.DECLINED

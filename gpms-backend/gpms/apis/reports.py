@@ -1,6 +1,7 @@
 """
 gpms/apis/reports.py
 التقارير الرسمية للجامعات والأقسام وتصدير CSV المتوافق مع Excel العربي (UTF-8 BOM) (P2)
+بالاعتماد المباشر على موديلات نظام الجامعات (UMS) عبر Django ORM.
 """
 import csv
 import io
@@ -9,37 +10,39 @@ from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
-from OpenSoftCoreV41.usermanager.models.User import User
 from OpenSoftCoreV41.usermanager.permissions import CorePermission
 from OpenSoftCoreV41.utils.helpers.exceptions import handle_exceptions
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
 
+from employee_affairs.models.Employee import Employee
+from student_affairs.models.StudentBatch import StudentBatch
+from system_management.models.Section import Section
+
 from gpms.apis.base import GPMSScopedMVS
 from gpms.choices import (
-    GPMSRoleChoices,
-    TeamStatusChoices,
-    MemberStatusChoices,
-    ProposalStatusChoices,
-    ProgressUpdateStatusChoices,
-    GradeRatificationStatusChoices,
     DefenseSessionStatusChoices,
+    GPMSRoleChoices,
+    GradeRatificationStatusChoices,
+    MemberStatusChoices,
+    ProgressUpdateStatusChoices,
+    ProposalStatusChoices,
+    TeamStatusChoices,
 )
 from gpms.models import (
-    ProjectTeam,
-    TeamMember,
-    StudentProposal,
-    ExecutedProject,
-    YearlyRoadmap,
-    YearlyRoadmapPhase,
-    TeamProgressUpdate,
-    SupervisionMeeting,
     DefenseSession,
-    TeamGradeRecord,
+    ExecutedProject,
+    ProjectTeam,
     StudentIndividualGrade,
+    StudentProposal,
+    SupervisionMeeting,
+    TeamGradeRecord,
+    TeamMember,
+    TeamProgressUpdate,
+    YearlyRoadmapPhase,
 )
 from gpms.permissions import GPMSAccessControl
-from gpms.services import SettingsService, UMSDataService
+from gpms.services import ALLOWED_STUDENT_STATUSES, EligibilityService, SettingsService
 
 
 REPORT_ALLOWED_ROLES = [
@@ -84,8 +87,8 @@ def _resolve_report_scope(request):
 
     if not is_central:
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
-            supervisor_emp_id = emp.employee_id if emp else -1
+            emp = GPMSAccessControl.get_employee_for_user(user)
+            supervisor_emp_id = emp.id if emp else -1
         elif GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
             headed_sections = GPMSAccessControl.get_chair_section_ids(user) or [-1]
 
@@ -99,12 +102,14 @@ def _resolve_report_scope(request):
 
 
 def _build_scoped_querysets(scope):
-    teams_qs = ProjectTeam.objects.filter(is_deleted=False).select_related('fk_project', 'fk_branch')
+    teams_qs = ProjectTeam.objects.filter(is_deleted=False).select_related(
+        'fk_project', 'fk_branch', 'fk_supervisor_employee', 'fk_section'
+    )
     proposals_qs = StudentProposal.objects.filter(is_deleted=False).select_related('fk_team')
     sessions_qs = DefenseSession.objects.filter(is_deleted=False).select_related('fk_team')
     grades_qs = TeamGradeRecord.objects.filter(is_deleted=False).select_related('fk_team__fk_project', 'fk_scheme')
     student_grades_qs = StudentIndividualGrade.objects.filter(is_deleted=False).select_related(
-        'fk_team_grade__fk_team__fk_project', 'fk_team_grade__fk_scheme'
+        'fk_team_grade__fk_team__fk_project', 'fk_team_grade__fk_scheme', 'fk_student'
     )
     executed_qs = ExecutedProject.objects.filter(is_deleted=False)
 
@@ -152,7 +157,17 @@ def _build_report_data(scope):
     active_org_id = scope['active_org_id']
     branch_ids = scope['branch_ids']
     max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
-    supervisor_counts = UMSDataService.get_supervisor_active_team_counts()
+
+    supervisor_counts = {
+        int(row['fk_supervisor_employee_id']): int(row['c'])
+        for row in ProjectTeam.objects.filter(
+            is_deleted=False,
+            fk_supervisor_employee__isnull=False,
+            status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS],
+        )
+        .values('fk_supervisor_employee_id')
+        .annotate(c=Count('id'))
+    }
 
     active_student_ids = set(
         TeamMember.objects.filter(
@@ -163,52 +178,99 @@ def _build_report_data(scope):
     )
 
     unassigned_students = []
-    if scope['supervisor_emp_id'] is None:
-        all_eligible_students = UMSDataService.list_students(
-            branch_ids=branch_ids,
-            eligible_only=True,
-            limit=None,
+    if scope['supervisor_emp_id'] is None and (branch_ids is None or len(branch_ids) > 0):
+        sb_qs = (
+            StudentBatch.objects.select_related(
+                'fk_student__fk_user__fk_organization',
+                'fk_student__fk_coordinations_specialization__fk_section',
+                'fk_batch__fk_specialization__fk_section',
+                'fk_current_level',
+                'fk_branch',
+            )
+            .filter(
+                is_deleted=False,
+                fk_student__is_deleted=False,
+                student_status__in=ALLOWED_STUDENT_STATUSES,
+            )
+            .exclude(fk_student_id__in=active_student_ids)
+            .order_by('fk_student_id', '-is_current', '-id')
         )
-        for stu in all_eligible_students:
-            if scope['headed_sections'] is not None and stu.section_id not in scope['headed_sections']:
+        if branch_ids is not None:
+            sb_qs = sb_qs.filter(
+                Q(fk_branch_id__in=branch_ids)
+                | Q(fk_branch_id__isnull=True, fk_student__fk_user__fk_organization_id__in=branch_ids)
+            )
+        seen_stu = set()
+        for sb in sb_qs:
+            if sb.fk_student_id in seen_stu:
                 continue
-            if stu.student_id not in active_student_ids:
-                unassigned_students.append({
-                    'student_id': stu.student_id,
-                    'full_name_ar': stu.full_name_ar,
-                    'academic_no': stu.academic_no,
-                    'branch_id': stu.branch_id,
-                    'branch_name': stu.branch_name,
-                    'section_id': stu.section_id,
-                    'section_name': stu.section_name,
-                    'specialization_name': stu.specialization_name,
-                    'level_number': stu.level_number,
-                })
+            seen_stu.add(sb.fk_student_id)
+            spec = EligibilityService.get_specialization(sb)
+            sec = getattr(spec, 'fk_section', None) if spec else None
+            sec_id = sec.id if sec else None
+            if scope['headed_sections'] is not None and sec_id not in scope['headed_sections']:
+                continue
+            stu = sb.fk_student
+            unassigned_students.append({
+                'student_id': sb.fk_student_id,
+                'full_name_ar': stu.full_name_ar if stu else f'طالب #{sb.fk_student_id}',
+                'academic_no': sb.academic_no or (stu.academice_no if stu else '') or str(sb.fk_student_id),
+                'branch_id': EligibilityService.get_branch_id(sb),
+                'branch_name': getattr(sb.fk_branch, 'name_ar', '') or '',
+                'section_id': sec_id,
+                'section_name': sec.name_ar if sec else '',
+                'specialization_name': spec.name_ar if spec else '',
+                'level_number': EligibilityService.get_level_number(sb),
+            })
 
     supervisor_workload = []
-    all_supervisors = UMSDataService.list_supervisors(
-        branch_ids=branch_ids,
-        limit=None,
-    )
-    for emp in all_supervisors:
-        if scope['supervisor_emp_id'] is not None and emp.employee_id != scope['supervisor_emp_id']:
-            continue
-        if scope['headed_sections'] is not None and emp.section_id not in scope['headed_sections']:
-            continue
-        active_count = supervisor_counts.get(emp.employee_id, 0)
-        util_pct = round((active_count / max_teams_limit) * 100, 1) if max_teams_limit else 0.0
-        supervisor_workload.append({
-            'employee_id': emp.employee_id,
-            'full_name_ar': emp.full_name_ar,
-            'section_id': emp.section_id,
-            'section_name': emp.section_name,
-            'active_teams_count': active_count,
-            'max_teams_limit': max_teams_limit,
-            'utilization_pct': util_pct,
-            'is_overloaded': active_count >= max_teams_limit,
-        })
+    if branch_ids is None or len(branch_ids) > 0:
+        sections_cache = list(Section.objects.select_related('fk_college').filter(is_deleted=False).order_by('id'))
+        emp_qs = (
+            Employee.objects.select_related(
+                'fk_user__fk_organization',
+                'fk_user__fk_user_type',
+                'fk_department',
+                'fk_job_type',
+                'fk_rank_type',
+            )
+            .prefetch_related('fk_user__groups')
+            .filter(is_deleted=False)
+            .order_by('id')
+        )
+        if branch_ids is not None:
+            emp_qs = emp_qs.filter(
+                Q(fk_department__fk_organization_id__in=branch_ids)
+                | Q(fk_department__fk_organization_id__isnull=True, fk_user__fk_organization_id__in=branch_ids)
+            )
+        for emp in emp_qs:
+            if not GPMSAccessControl.is_employee_supervisor_eligible(emp):
+                continue
+            if scope['supervisor_emp_id'] is not None and emp.id != scope['supervisor_emp_id']:
+                continue
+            emp_br = GPMSAccessControl.get_employee_branch_id(emp)
+            matched_sec = GPMSAccessControl.match_section_for_department(
+                emp.fk_department.name_ar if emp.fk_department else None,
+                emp_br,
+                sections_cache=sections_cache,
+            )
+            sec_id = matched_sec.id if matched_sec else None
+            if scope['headed_sections'] is not None and sec_id not in scope['headed_sections']:
+                continue
+            active_count = supervisor_counts.get(emp.id, 0)
+            util_pct = round((active_count / max_teams_limit) * 100, 1) if max_teams_limit else 0.0
+            supervisor_workload.append({
+                'employee_id': emp.id,
+                'full_name_ar': emp.name_ar or f'#{emp.id}',
+                'section_id': sec_id,
+                'section_name': matched_sec.name_ar if matched_sec else '',
+                'active_teams_count': active_count,
+                'max_teams_limit': max_teams_limit,
+                'utilization_pct': util_pct,
+                'is_overloaded': active_count >= max_teams_limit,
+            })
 
-    # الفرق المتأخرة أو المتعثرة (at-risk meetings / late progress updates / overdue roadmap phases with 0 approved updates)
+    # الفرق المتأخرة أو المتعثرة
     today = timezone.now().date()
     active_teams = list(
         teams_qs.filter(status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS])
@@ -243,9 +305,6 @@ def _build_report_data(scope):
         ).select_related('fk_yearly_roadmap')
     )
 
-    sup_map = UMSDataService.get_employees_map(
-        [t.fk_supervisor_employee_id for t in active_teams if t.fk_supervisor_employee_id]
-    )
     delayed_or_at_risk_teams = []
     for team in active_teams:
         reasons = []
@@ -264,14 +323,14 @@ def _build_report_data(scope):
             reasons.append(f'مراحل خارطة متأخرة بدون تحديث معتمد ({len(team_overdue)})')
 
         if reasons:
-            sup_dto = sup_map.get(team.fk_supervisor_employee_id) if team.fk_supervisor_employee_id else None
+            sup_emp = getattr(team, 'fk_supervisor_employee', None)
             delayed_or_at_risk_teams.append({
                 'team_id': team.id,
                 'project_title': team.fk_project.title if team.fk_project else '',
                 'branch_name': team.fk_branch.name_ar if team.fk_branch else '',
                 'status': team.status,
                 'status_label': team.get_status_display(),
-                'supervisor_name': sup_dto.full_name_ar if sup_dto else 'غير معين',
+                'supervisor_name': sup_emp.name_ar if sup_emp and sup_emp.name_ar else 'غير معين',
                 'reasons': reasons,
             })
 
@@ -362,13 +421,13 @@ class GPMSReportsExportCSVAPIView(APIView):
         if report_type == 'teams':
             writer.writerow(['رقم الفريق', 'المشروع', 'الجامعة/الفرع', 'الحالة', 'المشرف الأكاديمي', 'الأعضاء النشطون', 'السعة'])
             for t in querysets['teams']:
-                sup = UMSDataService.get_employee_by_id(t.fk_supervisor_employee_id) if t.fk_supervisor_employee_id else None
+                sup = getattr(t, 'fk_supervisor_employee', None)
                 writer.writerow([
                     t.id,
                     t.fk_project.title if t.fk_project else '',
                     t.fk_branch.name_ar if t.fk_branch else '',
                     t.get_status_display(),
-                    sup.full_name_ar if sup else '',
+                    sup.name_ar if sup and sup.name_ar else '',
                     t.active_members_count,
                     t.capacity_snapshot,
                 ])
@@ -406,13 +465,13 @@ class GPMSReportsExportCSVAPIView(APIView):
                 'الدرجة النهائية', 'التقدير', 'الحالة', 'اعتماد السجل'
             ])
             for sg in querysets['student_grades']:
-                stu = UMSDataService.get_student_by_id(sg.fk_student_id)
+                stu = getattr(sg, 'fk_student', None)
                 tg = sg.fk_team_grade
                 writer.writerow([
                     tg.fk_team_id,
                     tg.fk_team.fk_project.title if tg.fk_team and tg.fk_team.fk_project else '',
                     sg.fk_student_id,
-                    stu.full_name_ar if stu else f'#{sg.fk_student_id}',
+                    stu.full_name_ar if stu and stu.full_name_ar else f'#{sg.fk_student_id}',
                     sg.supervisor_score if sg.supervisor_score is not None else '',
                     sg.midterm_score if sg.midterm_score is not None else '',
                     sg.defense_score if sg.defense_score is not None else '',

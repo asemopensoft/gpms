@@ -1,8 +1,7 @@
 """gpms/serializers/supervision.py"""
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import SupervisionMeeting, MeetingAttendance
-from gpms.services import UMSDataService
 
 
 class MeetingAttendanceSerializer(GPMSBaseSerializer):
@@ -24,8 +23,14 @@ class MeetingAttendanceSerializer(GPMSBaseSerializer):
         return f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = UMSDataService.get_student_by_id(obj.fk_student_id)
-        return dto.academic_no if dto else str(obj.fk_student_id)
+        member = getattr(obj, 'fk_team_member', None)
+        sb = getattr(member, 'fk_student_batch', None) if member else None
+        if sb and sb.academic_no:
+            return sb.academic_no
+        stu = getattr(obj, 'fk_student', None)
+        if stu and stu.academice_no:
+            return stu.academice_no
+        return str(obj.fk_student_id)
 
 
 class SupervisionMeetingSerializer(GPMSBaseSerializer):
@@ -68,6 +73,4 @@ class SupervisionMeetingSerializer(GPMSBaseSerializer):
         return ''
 
     def get_created_by_name(self, obj):
-        if obj.fk_created_by:
-            return UMSDataService.format_user_name(obj.fk_created_by)
-        return ''
+        return format_user_name(obj.fk_created_by) if obj.fk_created_by else ''

@@ -1,6 +1,6 @@
 """gpms/serializers/proposals.py"""
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import (
     StudentSuggestion,
     StudentProposal,
@@ -8,37 +8,6 @@ from gpms.models import (
     ProposalReview,
     ProposalChairDecision,
 )
-from gpms.services import UMSDataService
-
-
-def _cached_student(serializer, student_id):
-    if not student_id:
-        return None
-    cache = serializer.context.setdefault('_students_dto_cache', {})
-    if student_id not in cache:
-        cache[student_id] = UMSDataService.get_student_by_id(student_id)
-    return cache.get(student_id)
-
-
-def _cached_employee(serializer, employee_id):
-    if not employee_id:
-        return None
-    cache = serializer.context.setdefault('_employees_dto_cache', {})
-    if employee_id not in cache:
-        cache[employee_id] = UMSDataService.get_employee_by_id(employee_id)
-    return cache.get(employee_id)
-
-
-def _cached_sections_map(serializer):
-    if '_sections_map_cache' not in serializer.context:
-        serializer.context['_sections_map_cache'] = UMSDataService.get_sections_map()
-    return serializer.context['_sections_map_cache']
-
-
-def _cached_specs_map(serializer):
-    if '_specs_map_cache' not in serializer.context:
-        serializer.context['_specs_map_cache'] = UMSDataService.get_specializations_map()
-    return serializer.context['_specs_map_cache']
 
 
 class StudentSuggestionSerializer(GPMSBaseSerializer):
@@ -70,12 +39,17 @@ class StudentSuggestionSerializer(GPMSBaseSerializer):
         }
 
     def get_student_name(self, obj):
-        dto = _cached_student(self, getattr(obj, 'fk_student_id', None))
-        return dto.full_name_ar if dto else f"طالب #{obj.fk_student_id}"
+        stu = getattr(obj, 'fk_student', None)
+        return stu.full_name_ar if stu and stu.full_name_ar else f"طالب #{obj.fk_student_id}"
 
     def get_academic_no(self, obj):
-        dto = _cached_student(self, getattr(obj, 'fk_student_id', None))
-        return dto.academic_no if dto else str(getattr(obj, 'fk_student_id', ''))
+        sb = getattr(obj, 'fk_student_batch', None)
+        if sb and sb.academic_no:
+            return sb.academic_no
+        stu = getattr(obj, 'fk_student', None)
+        if stu and stu.academice_no:
+            return stu.academice_no
+        return str(getattr(obj, 'fk_student_id', ''))
 
     def get_specialization_name(self, obj):
         if obj.fk_specialization_id and getattr(obj, 'fk_specialization', None):
@@ -83,9 +57,7 @@ class StudentSuggestionSerializer(GPMSBaseSerializer):
         return ''
 
     def get_reviewer_name(self, obj):
-        if obj.fk_reviewer:
-            return UMSDataService.format_user_name(obj.fk_reviewer)
-        return ''
+        return format_user_name(obj.fk_reviewer) if obj.fk_reviewer else ''
 
 
 class ProposalReviewSerializer(GPMSBaseSerializer):
@@ -129,9 +101,7 @@ class ProposalChairDecisionSerializer(GPMSBaseSerializer):
         ]
 
     def get_actor_name(self, obj):
-        if obj.fk_actor:
-            return UMSDataService.format_user_name(obj.fk_actor)
-        return 'رئيس القسم'
+        return format_user_name(obj.fk_actor) if obj.fk_actor else 'رئيس القسم'
 
 
 class ProposalVersionSerializer(GPMSBaseSerializer):
@@ -151,8 +121,8 @@ class ProposalVersionSerializer(GPMSBaseSerializer):
         ]
 
     def get_submitted_by_name(self, obj):
-        dto = _cached_student(self, getattr(obj, 'fk_submitted_by_id', None))
-        return dto.full_name_ar if dto else f"ممثل الفريق (#{obj.fk_submitted_by_id})"
+        stu = getattr(obj, 'fk_submitted_by', None)
+        return stu.full_name_ar if stu and stu.full_name_ar else f"ممثل الفريق (#{obj.fk_submitted_by_id})"
 
 
 class StudentProposalSerializer(GPMSBaseSerializer):
@@ -184,14 +154,15 @@ class StudentProposalSerializer(GPMSBaseSerializer):
         return "فريق غير محدد"
 
     def get_supervisor_name(self, obj):
-        sup_id = getattr(getattr(obj, 'fk_team', None), 'fk_supervisor_employee_id', None)
-        if sup_id:
-            emp = _cached_employee(self, sup_id)
-            return emp.full_name_ar if emp else f"د. المشرف (#{sup_id})"
+        team = getattr(obj, 'fk_team', None)
+        emp = getattr(team, 'fk_supervisor_employee', None) if team else None
+        if emp and emp.name_ar:
+            return emp.name_ar
         return "بانتظار التعيين"
 
     def get_section_name(self, obj):
-        sec_id = getattr(getattr(obj, 'fk_team', None), 'fk_section_id', None)
-        if sec_id:
-            return _cached_sections_map(self).get(sec_id, {}).get('name_ar', f'القسم #{sec_id}')
+        team = getattr(obj, 'fk_team', None)
+        sec = getattr(team, 'fk_section', None) if team else None
+        if sec and sec.name_ar:
+            return sec.name_ar
         return 'بانتظار تحديد القسم'

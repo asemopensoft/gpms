@@ -32,7 +32,7 @@ from gpms.choices import (
     PublicationStatusChoices,
     ExecutedProjectStatusChoices,
 )
-from gpms.services import ProjectService, EligibilityService, UMSDataService
+from gpms.services import ProjectService, EligibilityService
 
 
 def _is_student_user(user) -> bool:
@@ -68,9 +68,9 @@ class SuggestedProjectMVS(GPMSScopedMVS):
                 is_published=True,
             )
             # إذا كان طالباً مسجلاً، فلتر المشاريع المتاحة لجامعته وتخصصه ومستواه عند الطلب
-            student_dto = UMSDataService.get_student_by_user(user)
-            if student_dto and self.request.query_params.get('eligible_only') in ('1', 'true', 'True'):
-                qs = self._filter_for_student_eligibility(qs, student_dto)
+            sb = EligibilityService.get_current_student_batch(user)
+            if sb and self.request.query_params.get('eligible_only') in ('1', 'true', 'True'):
+                qs = self._filter_for_student_eligibility(qs, sb)
             return qs
 
         # الأدوار المركزية (سوبريوزر / مدير) ترى جميع المشاريع بكل حالاتها
@@ -85,20 +85,25 @@ class SuggestedProjectMVS(GPMSScopedMVS):
         return qs.filter(q_filter).distinct()
 
     @staticmethod
-    def _filter_for_student_eligibility(qs, student_dto):
+    def _filter_for_student_eligibility(qs, student_batch):
+        branch_id = EligibilityService.get_branch_id(student_batch)
+        spec = EligibilityService.get_specialization(student_batch)
+        spec_id = spec.id if spec else None
+        level_number = EligibilityService.get_level_number(student_batch)
+
         qs = qs.filter(
             publication_status=PublicationStatusChoices.PUBLISHED,
             is_published=True,
         )
         qs = qs.filter(
             Q(is_all_universities=True)
-            | Q(universities__fk_branch_id=student_dto.branch_id, universities__is_deleted=False)
+            | Q(universities__fk_branch_id=branch_id, universities__is_deleted=False)
         ).filter(
             Q(is_all_specializations=True)
-            | Q(specializations__fk_specialization_id=student_dto.specialization_id, specializations__is_deleted=False)
+            | Q(specializations__fk_specialization_id=spec_id, specializations__is_deleted=False)
         ).filter(
             Q(is_all_levels=True)
-            | Q(levels__level_number=student_dto.level_number, levels__is_deleted=False)
+            | Q(levels__level_number=level_number, levels__is_deleted=False)
         )
         # P3: فحص توافق تخصص الطالب مع مسار المشروع (ProjectTrackSpecialization)
         restricted_track_subq = ProjectTrackSpecialization.objects.filter(
@@ -106,7 +111,7 @@ class SuggestedProjectMVS(GPMSScopedMVS):
         )
         matching_track_spec_subq = ProjectTrackSpecialization.objects.filter(
             fk_track_id=OuterRef('fk_track_id'),
-            fk_ums_specialization_id=student_dto.specialization_id,
+            fk_ums_specialization_id=spec_id,
         )
         qs = qs.annotate(
             _has_track_spec_restriction=Exists(restricted_track_subq),
@@ -217,22 +222,25 @@ class SuggestedProjectMVS(GPMSScopedMVS):
     @action(detail=False, methods=['get'], url_path='eligible-for-me')
     def eligible_for_me(self, request):
         """المشاريع المنشورة المتوافقة مع الأهلية الأكاديمية للطالب المتصل (WF06 / BR06–BR10)"""
-        student_dto = EligibilityService.require_eligible_student(request.user)
+        sb = EligibilityService.require_eligible_student(request.user)
+        stu = sb.fk_student
+        spec = EligibilityService.get_specialization(sb)
+        sec = getattr(spec, 'fk_section', None) if spec else None
         qs = SuggestedProject.objects.filter(is_deleted=False).select_related(
             'fk_output_type', 'fk_track', 'fk_difficulty', 'fk_sector'
         )
-        qs = self._filter_for_student_eligibility(qs, student_dto)
+        qs = self._filter_for_student_eligibility(qs, sb)
         return ResponseHandler.success(
             data={
                 'student_profile': {
-                    'student_id': student_dto.student_id,
-                    'full_name_ar': student_dto.full_name_ar,
-                    'academic_no': student_dto.academic_no,
-                    'branch_name': student_dto.branch_name,
-                    'section_name': student_dto.section_name,
-                    'specialization_name': student_dto.specialization_name,
-                    'level_number': student_dto.level_number,
-                    'status_label': student_dto.status_label,
+                    'student_id': sb.fk_student_id,
+                    'full_name_ar': stu.full_name_ar if stu else '',
+                    'academic_no': sb.academic_no or (stu.academice_no if stu else '') or str(sb.fk_student_id),
+                    'branch_name': getattr(sb.fk_branch, 'name_ar', '') or '',
+                    'section_name': sec.name_ar if sec else '',
+                    'specialization_name': spec.name_ar if spec else '',
+                    'level_number': EligibilityService.get_level_number(sb),
+                    'status_label': EligibilityService.status_label(sb),
                 },
                 'projects': SuggestedProjectListSerializer(qs, many=True).data,
             }

@@ -24,7 +24,6 @@ from gpms.choices import (
 from gpms.permissions import GPMSAccessControl
 from .audit_service import AuditService
 from .notification_service import NotificationService
-from .ums_queries import UMSDataService
 
 
 class SupervisionService:
@@ -32,8 +31,8 @@ class SupervisionService:
 
     @classmethod
     def _require_meeting_manage_access(cls, actor_user, team: ProjectTeam) -> int:
-        emp = UMSDataService.get_employee_by_user(actor_user)
-        fallback_emp_id = team.fk_supervisor_employee_id or (emp.employee_id if emp else None)
+        emp = GPMSAccessControl.get_employee_for_user(actor_user)
+        fallback_emp_id = team.fk_supervisor_employee_id or (emp.id if emp else None)
 
         if GPMSAccessControl.is_central_actor(actor_user):
             if not fallback_emp_id:

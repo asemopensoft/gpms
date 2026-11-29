@@ -281,9 +281,8 @@ class ExecutionService:
         if not GPMSAccessControl.is_central_actor(actor_user):
             emp_id = GPMSAccessControl.require_assigned_supervisor(actor_user, team)
         else:
-            from .ums_queries import UMSDataService
-            emp_dto = UMSDataService.get_employee_by_user(actor_user)
-            emp_id = team.fk_supervisor_employee_id or (emp_dto.employee_id if emp_dto else None)
+            emp = GPMSAccessControl.get_employee_for_user(actor_user)
+            emp_id = team.fk_supervisor_employee_id or (emp.id if emp else None)
 
         if progress_update.status in (
             ProgressUpdateStatusChoices.APPROVED,

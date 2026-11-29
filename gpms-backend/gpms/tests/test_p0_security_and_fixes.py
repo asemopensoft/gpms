@@ -66,7 +66,6 @@ from gpms.services import (
     SettingsService,
     SuggestionService,
     TeamService,
-    UMSDataService,
 )
 from gpms.tests.ums_fixtures import (
     create_ums_academic_year,
@@ -246,27 +245,31 @@ class TestRBACAndPrivilegeEscalation(_P0BaseTestCase):
         self.assertNotIn(GPMSRoleChoices.R05_DEPT_HEAD, roles)
         self.assertNotIn(GPMSRoleChoices.R03_DATA_ENTRY, roles)
 
-        emp_dto = UMSDataService.get_employee_by_user(fake_chair)
-        self.assertFalse(emp_dto.is_department_head)
-        self.assertEqual(emp_dto.headed_section_ids, [])
+        emp = GPMSAccessControl.get_employee_for_user(fake_chair)
+        self.assertIsNotNone(emp)
+        self.assertFalse(GPMSAccessControl.is_employee_department_head(emp))
+        self.assertEqual(GPMSAccessControl.get_employee_headed_section_ids(emp), [])
 
         # بينما عضو مجموعة GPMS Department Heads يحصل على الصلاحية بغض النظر عن اسم المستخدم
         numeric_chair = self._create_user('emp_90210', self.ut_employee, self.college, group_en='GPMS Department Heads')
         create_ums_employee(numeric_chair, self.college, dept_name=self.sec_cs.name_ar, is_faculty=True, is_manager=False)
         self.assertIn(GPMSRoleChoices.R05_DEPT_HEAD, GPMSAccessControl.get_user_roles(numeric_chair))
-        chair_dto = UMSDataService.get_employee_by_user(numeric_chair)
-        self.assertTrue(chair_dto.is_department_head)
-        self.assertTrue(len(chair_dto.headed_section_ids) > 0)
+        chair_emp = GPMSAccessControl.get_employee_for_user(numeric_chair)
+        self.assertIsNotNone(chair_emp)
+        self.assertTrue(GPMSAccessControl.is_employee_department_head(chair_emp))
+        self.assertTrue(len(GPMSAccessControl.get_employee_headed_section_ids(chair_emp)) > 0)
 
     def test_esc02_unassigned_employee_denied_by_default_and_supervisor_ineligible(self):
         plain_emp = self._create_user('plain_clerk', self.ut_employee, self.college, group_en=None)
         create_ums_employee(plain_emp, self.college, dept_name=self.sec_cs.name_ar, is_faculty=False, is_manager=False)
         self.assertEqual(GPMSAccessControl.get_user_roles(plain_emp), {GPMSRoleChoices.R08_VISITOR})
-        emp_dto = UMSDataService.get_employee_by_user(plain_emp)
-        self.assertFalse(emp_dto.is_supervisor_eligible)
+        emp_obj = GPMSAccessControl.get_employee_for_user(plain_emp)
+        self.assertIsNotNone(emp_obj)
+        self.assertFalse(GPMSAccessControl.is_employee_supervisor_eligible(emp_obj))
 
-        sup_dto = UMSDataService.get_employee_by_user(self.sup1)
-        self.assertTrue(sup_dto.is_supervisor_eligible)
+        sup_obj = GPMSAccessControl.get_employee_for_user(self.sup1)
+        self.assertIsNotNone(sup_obj)
+        self.assertTrue(GPMSAccessControl.is_employee_supervisor_eligible(sup_obj))
 
     def test_superuser_and_manager_always_include_r01_even_with_other_groups(self):
         # 1. مدير كلية/جامعة (company_level > 20) مع is_manager=True يحصل على R04 وليس R01 الوطني (عزل الجامعات)
@@ -937,9 +940,9 @@ class TestWorkflowLogicViewsAndSettings(_P0BaseTestCase):
             is_all_specializations=False, is_all_levels=True, is_all_universities=True,
             fk_created_by=self.coordinator, fk_created_by_org=self.college,
         )
-        student_dto = UMSDataService.get_student_by_user(self.stu1)
+        student_batch = EligibilityService.get_current_student_batch(self.stu1)
         with self.assertRaises(ValidationException):
-            EligibilityService.check_project_eligibility(student_dto, restricted_proj)
+            EligibilityService.check_project_eligibility(student_batch, restricted_proj)
 
     def test_choices_api_whitelist_blocks_arbitrary_globals(self):
         self.client.force_authenticate(user=self.coordinator)

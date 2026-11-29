@@ -1,6 +1,6 @@
 """gpms/serializers/projects.py"""
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import (
     SuggestedProject,
     SuggestedProjectRevision,
@@ -11,7 +11,7 @@ from gpms.models import (
     ProjectPublicationDecision,
     ExecutedProject,
 )
-from gpms.services import ProjectService, UMSDataService
+from gpms.services import ProjectService
 
 
 class SuggestedProjectRevisionSerializer(GPMSBaseSerializer):
@@ -28,14 +28,10 @@ class SuggestedProjectRevisionSerializer(GPMSBaseSerializer):
         ]
 
     def get_changed_by_name(self, obj):
-        if obj.fk_changed_by:
-            return UMSDataService.format_user_name(obj.fk_changed_by)
-        return 'غير محدد'
+        return format_user_name(obj.fk_changed_by) if obj.fk_changed_by else 'غير محدد'
 
     def get_decided_by_name(self, obj):
-        if obj.fk_decided_by:
-            return UMSDataService.format_user_name(obj.fk_decided_by)
-        return ''
+        return format_user_name(obj.fk_decided_by) if obj.fk_decided_by else ''
 
 
 class SuggestedProjectListSerializer(GPMSBaseSerializer):
@@ -178,9 +174,7 @@ class ProjectPublicationDecisionSerializer(GPMSBaseSerializer):
         read_only_fields = ['fk_project', 'fk_actor', 'decision', 'reason']
 
     def get_actor_name(self, obj):
-        if obj.fk_actor:
-            return UMSDataService.format_user_name(obj.fk_actor)
-        return 'الإدارة المركزية'
+        return format_user_name(obj.fk_actor) if obj.fk_actor else 'الإدارة المركزية'
 
 
 class ExecutedProjectSerializer(GPMSBaseSerializer):
@@ -199,7 +193,7 @@ class ExecutedProjectSerializer(GPMSBaseSerializer):
     def get_academic_year_name(self, obj):
         if obj.fk_academic_year_id and getattr(obj, 'fk_academic_year', None):
             return str(obj.fk_academic_year.year_m)
-        return UMSDataService.get_academic_year_label(obj.fk_academic_year_id)
+        return str(obj.fk_academic_year_id or '')
 
     def get_section_name(self, obj):
         if obj.fk_section_id and getattr(obj, 'fk_section', None):

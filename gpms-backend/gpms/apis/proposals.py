@@ -12,6 +12,9 @@ from rest_framework.exceptions import PermissionDenied
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
 from OpenSoftCoreV41.utils.helpers.exceptions.exceptions import ValidationException
 
+from student_affairs.models.Student import Student
+from system_management.models.Specialization import Specialization
+
 from .base import GPMSScopedMVS
 from gpms.permissions import GPMSAccessControl
 from gpms.models import (
@@ -30,7 +33,6 @@ from gpms.serializers import (
 from gpms.services import (
     ProposalService,
     SuggestionService,
-    UMSDataService,
 )
 from gpms.choices import (
     GPMSRoleChoices,
@@ -59,7 +61,6 @@ def _get_branch_student_ids(allowed_branches):
     """إرجاع معرفات الطلاب المنتمين للفروع المسموح بها عبر Django ORM مباشرة على UMS."""
     if not allowed_branches:
         return []
-    from student_affairs.models.Student import Student
     return list(
         Student.objects.filter(is_deleted=False)
         .filter(
@@ -78,7 +79,15 @@ def _get_branch_student_ids(allowed_branches):
 class StudentSuggestionMVS(GPMSScopedMVS):
     queryset = StudentSuggestion.objects.filter(
         is_deleted=False
-    ).select_related('fk_output_type', 'fk_track', 'fk_approved_project', 'fk_reviewer').order_by('-created_at')
+    ).select_related(
+        'fk_student',
+        'fk_student_batch',
+        'fk_specialization__fk_section',
+        'fk_output_type',
+        'fk_track',
+        'fk_approved_project',
+        'fk_reviewer',
+    ).order_by('-created_at')
     serializer_class = StudentSuggestionSerializer
 
     def get_queryset(self):
@@ -91,9 +100,9 @@ class StudentSuggestionMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if s_dto:
-                return qs.filter(fk_student_id=s_dto.student_id)
+            student = GPMSAccessControl.get_student_for_user(user)
+            if student:
+                return qs.filter(fk_student_id=student.id)
             return qs.none()
 
         roles = GPMSAccessControl.get_user_roles(user)
@@ -108,11 +117,12 @@ class StudentSuggestionMVS(GPMSScopedMVS):
             headed_sections = GPMSAccessControl.get_chair_section_ids(user)
             if not headed_sections:
                 return qs.none()
-            specs_map = UMSDataService.get_specializations_map()
-            allowed_spec_ids = [
-                sid for sid, info in specs_map.items()
-                if info.get('section_id') in headed_sections
-            ]
+            allowed_spec_ids = list(
+                Specialization.objects.filter(
+                    fk_section_id__in=headed_sections,
+                    is_deleted=False,
+                ).values_list('id', flat=True)
+            )
             qs = qs.filter(
                 Q(fk_specialization_id__in=allowed_spec_ids)
                 | Q(fk_specialization_id__isnull=True)
@@ -139,8 +149,8 @@ class StudentSuggestionMVS(GPMSScopedMVS):
             raise ValidationException('لا يمكن تعديل فكرة طالب تم تحويلها إلى مسودة مشروع (BR39).')
         user = self.request.user
         if not _is_privileged_user(user) and _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto or s_dto.student_id != instance.fk_student_id:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student or student.id != instance.fk_student_id:
                 raise PermissionDenied('لا يمكنك تعديل فكرة طالب آخر.')
             if instance.status not in (SuggestionStatusChoices.PENDING, SuggestionStatusChoices.CHANGES_REQUESTED):
                 raise ValidationException('لا يمكن تعديل الفكرة في حالتها الحالية.')
@@ -152,8 +162,8 @@ class StudentSuggestionMVS(GPMSScopedMVS):
         user = self.request.user
         if not _is_privileged_user(user):
             if _is_student_user(user):
-                s_dto = UMSDataService.get_student_by_user(user)
-                if not s_dto or s_dto.student_id != instance.fk_student_id:
+                student = GPMSAccessControl.get_student_for_user(user)
+                if not student or student.id != instance.fk_student_id:
                     raise PermissionDenied('لا يمكنك حذف فكرة طالب آخر.')
                 if instance.status not in (SuggestionStatusChoices.PENDING, SuggestionStatusChoices.CHANGES_REQUESTED):
                     raise ValidationException('لا يمكن حذف الفكرة في حالتها الحالية.')
@@ -208,8 +218,17 @@ class StudentSuggestionMVS(GPMSScopedMVS):
 class StudentProposalMVS(GPMSScopedMVS):
     queryset = StudentProposal.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project', 'fk_team__fk_branch').prefetch_related(
-        'versions__reviews', 'versions__chair_decisions', 'chair_decisions'
+    ).select_related(
+        'fk_team__fk_project',
+        'fk_team__fk_branch',
+        'fk_team__fk_section',
+        'fk_team__fk_academic_year',
+        'fk_team__fk_supervisor_employee',
+    ).prefetch_related(
+        'versions__fk_submitted_by',
+        'versions__reviews__fk_reviewer_employee',
+        'versions__chair_decisions__fk_actor',
+        'chair_decisions__fk_actor',
     )
     serializer_class = StudentProposalSerializer
     branch_lookup_field = 'fk_team__fk_branch_id'
@@ -225,19 +244,19 @@ class StudentProposalMVS(GPMSScopedMVS):
 
         # الطالب يرى فقط خطة مشروع فريقه
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if student:
                 return qs.filter(
-                    fk_team__members__fk_student_id=s_dto.student_id,
+                    fk_team__members__fk_student_id=student.id,
                     fk_team__members__is_deleted=False,
                 ).distinct()
             return qs.none()
 
         # المشرف الأكاديمي فقط (غير رئيس قسم) يرى خطط المشاريع للفرق المسندة إليه
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if emp:
-                return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+                return qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
             return qs.none()
 
         roles = GPMSAccessControl.get_user_roles(user)
@@ -425,7 +444,13 @@ class StudentProposalMVS(GPMSScopedMVS):
 class ProposalVersionMVS(GPMSScopedMVS):
     queryset = ProposalVersion.objects.filter(
         is_deleted=False
-    ).select_related('fk_proposal__fk_team__fk_project').prefetch_related('reviews', 'chair_decisions')
+    ).select_related(
+        'fk_proposal__fk_team__fk_project',
+        'fk_submitted_by',
+    ).prefetch_related(
+        'reviews__fk_reviewer_employee',
+        'chair_decisions__fk_actor',
+    )
     serializer_class = ProposalVersionSerializer
     branch_lookup_field = 'fk_proposal__fk_team__fk_branch_id'
     enable_actions = ['list', 'retrieve', 'filter']
@@ -440,19 +465,19 @@ class ProposalVersionMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             return qs.filter(
-                fk_proposal__fk_team__members__fk_student_id=s_dto.student_id,
+                fk_proposal__fk_team__members__fk_student_id=student.id,
                 fk_proposal__fk_team__members__is_deleted=False,
             ).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_proposal__fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_proposal__fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
@@ -490,17 +515,17 @@ class ProposalVersionMVS(GPMSScopedMVS):
 
         if not _is_privileged_user(user):
             if _is_student_user(user):
-                s_dto = UMSDataService.get_student_by_user(user)
-                is_member = s_dto and team.members.filter(
-                    fk_student_id=s_dto.student_id,
+                student = GPMSAccessControl.get_student_for_user(user)
+                is_member = student and team.members.filter(
+                    fk_student_id=student.id,
                     status=MemberStatusChoices.ACTIVE,
                     is_deleted=False,
                 ).exists()
                 if not is_member:
                     raise PermissionDenied('لا تملك صلاحية تنزيل ملف خطة مشروع لفريق آخر (BR34).')
             elif _is_supervisor_user(user):
-                emp = UMSDataService.get_employee_by_user(user)
-                if not emp or team.fk_supervisor_employee_id != emp.employee_id:
+                emp = GPMSAccessControl.get_employee_for_user(user)
+                if not emp or team.fk_supervisor_employee_id != emp.id:
                     raise PermissionDenied('لا يمكنك تنزيل ملف خطة مشروع لفريق غير مسند إليك.')
             elif GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:
                 GPMSAccessControl.require_department_head_for_section(
@@ -529,7 +554,11 @@ class ProposalVersionMVS(GPMSScopedMVS):
 class ProposalReviewMVS(GPMSScopedMVS):
     queryset = ProposalReview.objects.filter(
         is_deleted=False
-    ).select_related('fk_version__fk_proposal__fk_team', 'fk_criteria_set')
+    ).select_related(
+        'fk_version__fk_proposal__fk_team',
+        'fk_criteria_set',
+        'fk_reviewer_employee',
+    )
     serializer_class = ProposalReviewSerializer
     branch_lookup_field = 'fk_version__fk_proposal__fk_team__fk_branch_id'
     enable_actions = ['list', 'retrieve', 'filter']
@@ -544,19 +573,19 @@ class ProposalReviewMVS(GPMSScopedMVS):
             return qs
 
         if _is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             return qs.filter(
-                fk_version__fk_proposal__fk_team__members__fk_student_id=s_dto.student_id,
+                fk_version__fk_proposal__fk_team__members__fk_student_id=student.id,
                 fk_version__fk_proposal__fk_team__members__is_deleted=False,
             ).distinct()
 
         if _is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_version__fk_proposal__fk_team__fk_supervisor_employee_id=emp.employee_id)
+            return qs.filter(fk_version__fk_proposal__fk_team__fk_supervisor_employee_id=emp.id)
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:

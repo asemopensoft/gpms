@@ -8,9 +8,9 @@ from django.conf.urls.static import static
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 # ═══ Auth User Contexts (للفرونت إند) ═══
-from gpms.views.auth_contexts import MyContextsView, SwitchContextView, MyOrganizationsView
-from gpms.views.system_dashboard import MainDashboardView, HeaderView
-from gpms.views.choices_api import GetChoicesAPIView
+from config.standalone_views.auth_contexts import MyContextsView, SwitchContextView, MyOrganizationsView
+from config.standalone_views.system_dashboard import MainDashboardView, HeaderView
+from gpms.apis.choices import GetChoicesAPIView
 
 from rest_framework.views import APIView
 from rest_framework.response import Response

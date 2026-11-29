@@ -1,16 +1,27 @@
 """
 gpms/apis/dashboard.py
 لوحة تحكم GPMS ونقطة استعلام المراجع الأكاديمية من UMS (UMSLookupsAPIView)
+بالاعتماد المباشر على موديلات نظام الجامعات (UMS) عبر Django ORM.
 """
 from django.db.models import Count, Q
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from OpenSoftCoreV41.usermanager.permissions import CorePermission
 from OpenSoftCoreV41.utils.helpers.exceptions.response_handler import ResponseHandler
-from OpenSoftCoreV41.usermanager.models.User import User
 from OpenSoftCoreV41.common.models.Branch import Organization
 
+from academic_affairs.models.Level import Level
+from employee_affairs.models.Department import Department
+from employee_affairs.models.Employee import Employee
+from student_affairs.models.Student import Student
+from student_affairs.models.StudentBatch import StudentBatch
+from system_management.choices.choices import LevelChoice, StudentStatusChoice
+from system_management.models.AcademicYear import AcademicYear
+from system_management.models.Section import Section
+from system_management.models.Specialization import Specialization
+
 from gpms.permissions import GPMSAccessControl
+from gpms.serializers.base import format_user_name
 from gpms.models import (
     SuggestedProject,
     SuggestedProjectRevision,
@@ -34,7 +45,20 @@ from gpms.choices import (
     WithdrawalRequestStatusChoices,
     ProgressUpdateStatusChoices,
 )
-from gpms.services import UMSDataService, SettingsService
+from gpms.services import ALLOWED_STUDENT_STATUSES, SettingsService
+
+
+_LEVEL_LABELS_AR = {
+    1: "المستوى الأول",
+    2: "المستوى الثاني",
+    3: "المستوى الثالث",
+    4: "المستوى الرابع",
+    5: "المستوى الخامس",
+    6: "المستوى السادس",
+    7: "المستوى السابع",
+    8: "المستوى الثامن",
+}
+_LEVEL_LABELS_EN = {i: f"Level {i}" for i in range(1, 9)}
 
 
 def _is_student_user(user) -> bool:
@@ -58,6 +82,57 @@ def _serialize_user_roles(user):
     codes = sorted(roles_set)
     items = [{'code': code, 'label': str(labels.get(code, code))} for code in codes]
     return items, codes
+
+
+def _build_student_record(stu: Student, sb: StudentBatch, default_year: int) -> dict:
+    """بناء سجل عرض الطالب الموحد مباشرة من موديلات student_affairs."""
+    spec = None
+    if sb and getattr(sb, 'fk_batch', None) and getattr(sb.fk_batch, 'fk_specialization', None):
+        spec = sb.fk_batch.fk_specialization
+    elif getattr(stu, 'fk_coordinations_specialization', None):
+        spec = stu.fk_coordinations_specialization
+
+    sec = getattr(spec, 'fk_section', None) if spec else None
+    col = getattr(spec, 'fk_college', None) or (getattr(sec, 'fk_college', None) if sec else None)
+    user = getattr(stu, 'fk_user', None)
+
+    branch_obj = (
+        (sb.fk_branch if sb and sb.fk_branch_id else None)
+        or (col.fk_branch if col and col.fk_branch_id else None)
+        or (user.fk_organization if user and user.fk_organization_id else None)
+    )
+    lvl_obj = sb.fk_current_level if sb and sb.fk_current_level_id else None
+    level_number = int(lvl_obj.level) if lvl_obj and lvl_obj.level else 0
+
+    status_val = int(sb.student_status) if sb else int(StudentStatusChoice.ACTIVE)
+    try:
+        status_label = str(StudentStatusChoice(status_val).label)
+    except ValueError:
+        status_label = 'غير معروف'
+
+    acad_no = (
+        ((sb.academic_no or '').strip() if sb else '')
+        or (stu.academice_no or '').strip()
+        or f"{default_year or 1}{stu.id:04d}"
+    )
+
+    return {
+        'student_id': stu.id,
+        'user_id': stu.fk_user_id,
+        'username': user.username if user else f'student_{stu.id}',
+        'full_name_ar': stu.full_name_ar or (user.username if user else f'طالب #{stu.id}'),
+        'academic_no': acad_no,
+        'student_batch_id': sb.id if sb else 0,
+        'branch_id': branch_obj.id if branch_obj else 0,
+        'branch_name': branch_obj.name_ar if branch_obj else '',
+        'section_id': sec.id if sec else 0,
+        'section_name': sec.name_ar if sec else '',
+        'specialization_id': spec.id if spec else 0,
+        'specialization_name': spec.name_ar if spec else '',
+        'level_number': level_number,
+        'status_label': status_label,
+        'is_eligible': status_val in ALLOWED_STUDENT_STATUSES,
+    }
 
 
 class GPMSDashboardAPIView(APIView):
@@ -100,13 +175,13 @@ class GPMSDashboardAPIView(APIView):
                 progress_qs = progress_qs.filter(fk_team__fk_branch_id__in=branch_ids)
 
             if _is_supervisor_user(user):
-                emp = UMSDataService.get_employee_by_user(user)
+                emp = GPMSAccessControl.get_employee_for_user(user)
                 if emp:
-                    teams_qs = teams_qs.filter(fk_supervisor_employee_id=emp.employee_id)
-                    proposals_qs = proposals_qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
-                    join_req_qs = join_req_qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
-                    withdrawal_req_qs = withdrawal_req_qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
-                    progress_qs = progress_qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id)
+                    teams_qs = teams_qs.filter(fk_supervisor_employee_id=emp.id)
+                    proposals_qs = proposals_qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
+                    join_req_qs = join_req_qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
+                    withdrawal_req_qs = withdrawal_req_qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
+                    progress_qs = progress_qs.filter(fk_team__fk_supervisor_employee_id=emp.id)
                 else:
                     teams_qs = teams_qs.none()
                     proposals_qs = proposals_qs.none()
@@ -228,7 +303,7 @@ class GPMSDashboardAPIView(APIView):
             'user_context': {
                 'user_id': user.id,
                 'username': user.username,
-                'full_name': UMSDataService.format_user_name(user),
+                'full_name': format_user_name(user),
                 'is_central': is_central,
                 'branch_ids': branch_ids,
                 'roles': roles_list,
@@ -289,95 +364,319 @@ class UMSLookupsAPIView(APIView):
         filter_spec_id = self._parse_int_param(request, 'specialization_id')
         filter_level_no = self._parse_int_param(request, 'level_number')
 
-        sections_map = UMSDataService.get_sections_map(branch_ids=scope_branch_ids)
-        specs_map = UMSDataService.get_specializations_map(branch_ids=scope_branch_ids)
-        years_map = UMSDataService.get_academic_years_map()
-        levels = UMSDataService.get_levels_list(
-            branch_ids=scope_branch_ids,
-            specialization_ids=[filter_spec_id] if filter_spec_id else None,
+        # 1. الأقسام العلمية (system_management.Section)
+        all_sections_objs = list(
+            Section.objects.filter(is_deleted=False).select_related('fk_college').order_by('id')
         )
-        default_year = SettingsService.get_current_academic_year_id(branch_id=active_org_id)
-        max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
-        supervisor_counts = UMSDataService.get_supervisor_active_team_counts()
+        sections_qs_objs = all_sections_objs
+        if scope_branch_ids is not None:
+            if not scope_branch_ids:
+                sections_qs_objs = []
+            else:
+                scope_set = set(scope_branch_ids)
+                sections_qs_objs = [
+                    s for s in all_sections_objs
+                    if not getattr(s.fk_college, 'fk_branch_id', None)
+                    or s.fk_college.fk_branch_id in scope_set
+                ]
 
-        student_dto = UMSDataService.get_student_by_user(user) if is_student else None
-        employee_dto = UMSDataService.get_employee_by_user(user) if not is_student else None
-
-        sections = list(sections_map.values())
-        specializations = list(specs_map.values())
-        academic_years = [
-            {'id': k, 'label': v}
-            for k, v in sorted(years_map.items(), reverse=True)
+        sections = [
+            {
+                'id': s.id,
+                'name_ar': s.name_ar,
+                'name_en': s.name_en or '',
+                'code': s.section_code or f'SEC-{s.id}',
+                'college_id': s.fk_college_id,
+                'branch_id': s.fk_college.fk_branch_id if s.fk_college else None,
+                'college_name': s.fk_college.name_ar if s.fk_college else '',
+            }
+            for s in sections_qs_objs
         ]
 
-        sup_dtos = UMSDataService.list_supervisors(
-            branch_ids=scope_branch_ids,
-            section_id=filter_section_id,
-            search=search_q,
-            limit=500,
+        # 2. التخصصات الأكاديمية (system_management.Specialization)
+        specs_qs = Specialization.objects.filter(is_deleted=False).select_related(
+            'fk_college', 'fk_section'
+        ).order_by('id')
+        if scope_branch_ids is not None:
+            if scope_branch_ids:
+                specs_qs = specs_qs.filter(
+                    Q(fk_college__fk_branch_id__in=scope_branch_ids)
+                    | Q(fk_college__fk_branch_id__isnull=True)
+                )
+            else:
+                specs_qs = specs_qs.none()
+
+        specializations = []
+        for sp in specs_qs:
+            col = getattr(sp, 'fk_college', None)
+            specializations.append({
+                'id': sp.id,
+                'name_ar': sp.name_ar,
+                'name_en': sp.name_en or '',
+                'code': sp.specialization_code or f'SPEC-{sp.id}',
+                'section_id': sp.fk_section_id,
+                'college_id': sp.fk_college_id,
+                'branch_id': col.fk_branch_id if col else None,
+                'college_name': col.name_ar if col else '',
+                'number_of_levels': int(sp.number_of_levels or 4),
+                'start_from_level': int(sp.start_from_level or 1),
+            })
+
+        # 3. المستويات الدراسية (Specialization + academic_affairs.Level)
+        level_numbers = set()
+        for sp_item in specializations:
+            if filter_spec_id and sp_item['id'] != filter_spec_id:
+                continue
+            start_l = max(1, sp_item['start_from_level'])
+            max_l = min(8, sp_item['number_of_levels'])
+            for n in range(start_l, max_l + 1):
+                level_numbers.add(n)
+
+        lvl_qs = Level.objects.filter(is_deleted=False)
+        if filter_spec_id:
+            lvl_qs = lvl_qs.filter(fk_batch__fk_specialization_id=filter_spec_id)
+        if scope_branch_ids is not None:
+            if scope_branch_ids:
+                lvl_qs = lvl_qs.filter(
+                    Q(fk_batch__fk_specialization__fk_college__fk_branch_id__in=scope_branch_ids)
+                    | Q(fk_batch__fk_specialization__fk_college__fk_branch_id__isnull=True)
+                )
+            else:
+                lvl_qs = lvl_qs.none()
+        for lvl_no in lvl_qs.values_list('level', flat=True).distinct():
+            if lvl_no and 1 <= int(lvl_no) <= 8:
+                level_numbers.add(int(lvl_no))
+        if not level_numbers:
+            level_numbers = {int(c.value) for c in LevelChoice}
+
+        levels = [
+            {
+                'level_number': n,
+                'name_ar': _LEVEL_LABELS_AR.get(n, f'المستوى {n}'),
+                'name_en': _LEVEL_LABELS_EN.get(n, f'Level {n}'),
+            }
+            for n in sorted(level_numbers)
+        ]
+
+        # 4. السنوات الأكاديمية (system_management.AcademicYear)
+        academic_years = [
+            {'id': ay.id, 'label': str(ay.year_m)}
+            for ay in AcademicYear.objects.filter(is_deleted=False).order_by('-id')
+        ]
+        default_year = SettingsService.get_current_academic_year_id(branch_id=active_org_id)
+        max_teams_limit = SettingsService.get_max_teams_per_supervisor(branch_id=active_org_id)
+
+        # 5. عدد الفرق النشطة لكل مشرف (استعلام واحد مجمّع)
+        sup_count_rows = (
+            ProjectTeam.objects.filter(
+                is_deleted=False,
+                fk_supervisor_employee__isnull=False,
+                status__in=[TeamStatusChoices.APPROVED, TeamStatusChoices.IN_PROGRESS],
+            )
+            .values('fk_supervisor_employee_id')
+            .annotate(active_count=Count('id'))
         )
+        supervisor_counts = {
+            int(row['fk_supervisor_employee_id']): int(row['active_count'])
+            for row in sup_count_rows
+        }
+
+        # 6. المشرفون الأكاديميون المؤهلون (employee_affairs.Employee)
+        emp_qs = Employee.objects.filter(is_deleted=False).select_related(
+            'fk_user__fk_organization',
+            'fk_user__fk_user_type',
+            'fk_department',
+            'fk_job_type',
+            'fk_rank_type',
+        ).prefetch_related('fk_user__groups').order_by('id')
+
+        if scope_branch_ids is not None:
+            if scope_branch_ids:
+                emp_qs = emp_qs.filter(
+                    Q(fk_department__fk_organization_id__in=scope_branch_ids)
+                    | Q(fk_department__fk_organization_id__isnull=True, fk_user__fk_organization_id__in=scope_branch_ids)
+                )
+            else:
+                emp_qs = emp_qs.none()
+
+        if search_q:
+            emp_qs = emp_qs.filter(
+                Q(name_ar__icontains=search_q)
+                | Q(name_en__icontains=search_q)
+                | Q(fk_user__username__icontains=search_q)
+            )
+
+        emps = list(emp_qs)
+        emp_ids = [e.id for e in emps]
+        managed_emp_ids = set(
+            Department.objects.filter(
+                fk_employee_manager_id__in=emp_ids,
+                is_deleted=False,
+            ).values_list('fk_employee_manager_id', flat=True)
+        ) if emp_ids else set()
+
         supervisors = []
-        for emp in sup_dtos:
+        for emp in emps:
+            if not GPMSAccessControl.is_employee_supervisor_eligible(emp):
+                continue
+            br_id = GPMSAccessControl.get_employee_branch_id(emp)
+            dept = getattr(emp, 'fk_department', None)
+            sec_obj = GPMSAccessControl.match_section_for_department(
+                dept.name_ar if dept else None, br_id, sections_cache=all_sections_objs
+            )
+            sec_id = sec_obj.id if sec_obj else None
+            if filter_section_id and sec_id != filter_section_id:
+                continue
+            u = getattr(emp, 'fk_user', None)
+            group_names = GPMSAccessControl._get_active_group_names(u)
+            is_dept_head = (
+                emp.id in managed_emp_ids
+                or bool(group_names.intersection({'r05', 'gpms department heads', 'مجموعة رؤساء الأقسام'}))
+            )
             item = {
-                'employee_id': emp.employee_id,
-                'user_id': emp.user_id,
-                'full_name_ar': emp.full_name_ar,
-                'section_id': emp.section_id,
-                'section_name': emp.section_name,
-                'is_department_head': emp.is_department_head,
-                'active_teams_count': supervisor_counts.get(emp.employee_id, 0),
+                'employee_id': emp.id,
+                'user_id': emp.fk_user_id,
+                'full_name_ar': emp.name_ar or format_user_name(u),
+                'section_id': sec_id,
+                'section_name': sec_obj.name_ar if sec_obj else '',
+                'is_department_head': is_dept_head,
+                'active_teams_count': supervisor_counts.get(emp.id, 0),
                 'max_teams_limit': max_teams_limit,
             }
             if not is_student:
-                item['username'] = emp.username
+                item['username'] = u.username if u else f'emp_{emp.id}'
             supervisors.append(item)
+            if len(supervisors) >= 500:
+                break
 
+        # 7. ملف المستخدم الحالي (طالب أو موظف) وقائمة الطلاب (مع حماية PII للطلاب)
+        student_profile = None
+        employee_profile = None
         students = []
+
         if is_student:
-            # حماية PII: الطالب لا يرى بيانات الطلاب الآخرين مطلقاً (ملفه الشخصي فقط)
-            if student_dto:
-                students.append({
-                    'student_id': student_dto.student_id,
-                    'user_id': student_dto.user_id,
-                    'username': student_dto.username,
-                    'full_name_ar': student_dto.full_name_ar,
-                    'academic_no': student_dto.academic_no,
-                    'student_batch_id': student_dto.student_batch_id,
-                    'branch_id': student_dto.branch_id,
-                    'section_id': student_dto.section_id,
-                    'section_name': student_dto.section_name,
-                    'specialization_id': student_dto.specialization_id,
-                    'specialization_name': student_dto.specialization_name,
-                    'level_number': student_dto.level_number,
-                    'status_label': student_dto.status_label,
-                    'is_eligible': student_dto.is_eligible_status,
-                })
-        else:
-            stu_dtos = UMSDataService.list_students(
-                branch_ids=scope_branch_ids,
-                section_id=filter_section_id,
-                specialization_id=filter_spec_id,
-                level_number=filter_level_no,
-                search=search_q,
-                limit=500,
+            cur_stu = (
+                Student.objects.filter(fk_user_id=user.id, is_deleted=False)
+                .select_related(
+                    'fk_user__fk_organization',
+                    'fk_coordinations_specialization__fk_section',
+                    'fk_coordinations_specialization__fk_college__fk_branch',
+                )
+                .first()
             )
-            for stu in stu_dtos:
-                students.append({
-                    'student_id': stu.student_id,
-                    'user_id': stu.user_id,
-                    'username': stu.username,
-                    'full_name_ar': stu.full_name_ar,
-                    'academic_no': stu.academic_no,
-                    'student_batch_id': stu.student_batch_id,
-                    'branch_id': stu.branch_id,
-                    'section_id': stu.section_id,
-                    'section_name': stu.section_name,
-                    'specialization_id': stu.specialization_id,
-                    'specialization_name': stu.specialization_name,
-                    'level_number': stu.level_number,
-                    'status_label': stu.status_label,
-                    'is_eligible': stu.is_eligible_status,
-                })
+            if cur_stu:
+                cur_sb = (
+                    StudentBatch.objects.filter(
+                        fk_student_id=cur_stu.id, is_current=True, is_deleted=False
+                    )
+                    .select_related(
+                        'fk_branch',
+                        'fk_current_level',
+                        'fk_batch__fk_specialization__fk_section',
+                        'fk_batch__fk_specialization__fk_college__fk_branch',
+                    )
+                    .order_by('-id')
+                    .first()
+                )
+                rec = _build_student_record(cur_stu, cur_sb, default_year)
+                student_profile = {
+                    'student_id': rec['student_id'],
+                    'full_name_ar': rec['full_name_ar'],
+                    'academic_no': rec['academic_no'],
+                    'student_batch_id': rec['student_batch_id'],
+                    'branch_id': rec['branch_id'],
+                    'branch_name': rec['branch_name'],
+                    'section_id': rec['section_id'],
+                    'section_name': rec['section_name'],
+                    'specialization_id': rec['specialization_id'],
+                    'specialization_name': rec['specialization_name'],
+                    'level_number': rec['level_number'],
+                    'status_label': rec['status_label'],
+                    'is_eligible': rec['is_eligible'],
+                }
+                # حماية PII: الطالب لا يرى بيانات الطلاب الآخرين مطلقاً (ملفه الشخصي فقط)
+                students.append({k: v for k, v in rec.items() if k != 'branch_name'})
+        else:
+            cur_emp = GPMSAccessControl.get_employee_for_user(user)
+            if cur_emp:
+                br_id = GPMSAccessControl.get_employee_branch_id(cur_emp)
+                dept = getattr(cur_emp, 'fk_department', None)
+                sec_obj = GPMSAccessControl.match_section_for_department(
+                    dept.name_ar if dept else None, br_id, sections_cache=all_sections_objs
+                )
+                employee_profile = {
+                    'employee_id': cur_emp.id,
+                    'full_name_ar': cur_emp.name_ar or format_user_name(user),
+                    'section_id': sec_obj.id if sec_obj else None,
+                    'section_name': sec_obj.name_ar if sec_obj else '',
+                    'is_supervisor_eligible': GPMSAccessControl.is_employee_supervisor_eligible(cur_emp),
+                    'is_department_head': GPMSAccessControl.is_employee_department_head(cur_emp),
+                    'headed_section_ids': GPMSAccessControl.get_employee_headed_section_ids(
+                        cur_emp, sections_cache=all_sections_objs
+                    ),
+                }
+
+            stu_qs = Student.objects.filter(is_deleted=False).select_related(
+                'fk_user__fk_organization',
+                'fk_coordinations_specialization__fk_section',
+                'fk_coordinations_specialization__fk_college__fk_branch',
+            ).order_by('id')
+
+            if scope_branch_ids is not None:
+                if scope_branch_ids:
+                    stu_qs = stu_qs.filter(
+                        Q(
+                            student_batch__is_current=True,
+                            student_batch__is_deleted=False,
+                            student_batch__fk_branch_id__in=scope_branch_ids,
+                        )
+                        | Q(fk_user__fk_organization_id__in=scope_branch_ids)
+                    ).distinct()
+                else:
+                    stu_qs = stu_qs.none()
+
+            if search_q:
+                stu_qs = stu_qs.filter(
+                    Q(full_name_ar__icontains=search_q)
+                    | Q(academice_no__icontains=search_q)
+                    | Q(fk_user__username__icontains=search_q)
+                    | Q(student_batch__academic_no__icontains=search_q)
+                ).distinct()
+
+            stu_list = list(stu_qs)
+            stu_ids = [s.id for s in stu_list]
+            sb_by_stu = {}
+            if stu_ids:
+                for sb in (
+                    StudentBatch.objects.filter(
+                        fk_student_id__in=stu_ids,
+                        is_current=True,
+                        is_deleted=False,
+                    )
+                    .select_related(
+                        'fk_branch',
+                        'fk_current_level',
+                        'fk_batch__fk_specialization__fk_section',
+                        'fk_batch__fk_specialization__fk_college__fk_branch',
+                    )
+                    .order_by('-id')
+                ):
+                    sb_by_stu.setdefault(sb.fk_student_id, sb)
+
+            scope_branch_set = set(scope_branch_ids) if scope_branch_ids is not None else None
+            for stu in stu_list:
+                rec = _build_student_record(stu, sb_by_stu.get(stu.id), default_year)
+                if scope_branch_set is not None and rec['branch_id'] not in scope_branch_set:
+                    continue
+                if filter_section_id and rec['section_id'] != filter_section_id:
+                    continue
+                if filter_spec_id and rec['specialization_id'] != filter_spec_id:
+                    continue
+                if filter_level_no and rec['level_number'] != filter_level_no:
+                    continue
+                students.append({k: v for k, v in rec.items() if k != 'branch_name'})
+                if len(students) >= 500:
+                    break
 
         branches_qs = Organization.objects.filter(is_deleted=False).order_by('id')
         if not is_central:
@@ -388,34 +687,12 @@ class UMSLookupsAPIView(APIView):
                 'current_user': {
                     'id': user.id,
                     'username': user.username,
-                    'full_name_ar': UMSDataService.format_user_name(user),
+                    'full_name_ar': format_user_name(user),
                     'is_central': is_central,
                     'roles': roles_list,
                     'role_codes': role_codes,
-                    'student_profile': {
-                        'student_id': student_dto.student_id,
-                        'full_name_ar': student_dto.full_name_ar,
-                        'academic_no': student_dto.academic_no,
-                        'student_batch_id': student_dto.student_batch_id,
-                        'branch_id': student_dto.branch_id,
-                        'branch_name': student_dto.branch_name,
-                        'section_id': student_dto.section_id,
-                        'section_name': student_dto.section_name,
-                        'specialization_id': student_dto.specialization_id,
-                        'specialization_name': student_dto.specialization_name,
-                        'level_number': student_dto.level_number,
-                        'status_label': student_dto.status_label,
-                        'is_eligible': student_dto.is_eligible_status,
-                    } if student_dto else None,
-                    'employee_profile': {
-                        'employee_id': employee_dto.employee_id,
-                        'full_name_ar': employee_dto.full_name_ar,
-                        'section_id': employee_dto.section_id,
-                        'section_name': employee_dto.section_name,
-                        'is_supervisor_eligible': employee_dto.is_supervisor_eligible,
-                        'is_department_head': employee_dto.is_department_head,
-                        'headed_section_ids': employee_dto.headed_section_ids,
-                    } if employee_dto else None,
+                    'student_profile': student_profile,
+                    'employee_profile': employee_profile,
                 },
                 'policies': {
                     'proposal_max_file_size_mb': SettingsService.get_proposal_max_file_size_mb(branch_id=active_org_id),
@@ -436,4 +713,3 @@ class UMSLookupsAPIView(APIView):
                 ),
             }
         )
-

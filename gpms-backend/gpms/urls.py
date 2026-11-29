@@ -101,7 +101,7 @@ router.register(r'notification', GPMSNotificationMVS)
 # ═══ Dashboard, Reports, Choices & UMS Lookups ═══
 from gpms.apis.dashboard import GPMSDashboardAPIView, UMSLookupsAPIView
 from gpms.apis.reports import GPMSReportsSummaryAPIView, GPMSReportsExportCSVAPIView
-from gpms.views.choices_api import GetChoicesAPIView
+from gpms.apis.choices import GetChoicesAPIView
 
 urlpatterns = [
     path('dashboard/', GPMSDashboardAPIView.as_view(), name='gpms_dashboard'),

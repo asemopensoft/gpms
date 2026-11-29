@@ -7,15 +7,15 @@ from gpms.choices import GPMSRoleChoices
 from gpms.permissions import GPMSAccessControl
 from gpms.models import SupervisionMeeting
 from gpms.serializers import SupervisionMeetingSerializer
-from gpms.services import SupervisionService, UMSDataService
+from gpms.services import SupervisionService
 
 
 class SupervisionMeetingMVS(GPMSScopedMVS):
     queryset = SupervisionMeeting.objects.filter(
         is_deleted=False
     ).select_related(
-        'fk_team__fk_project', 'fk_branch', 'fk_created_by'
-    ).prefetch_related('attendances__fk_team_member')
+        'fk_team__fk_project', 'fk_branch', 'fk_created_by', 'fk_supervisor_employee'
+    ).prefetch_related('attendances__fk_student', 'attendances__fk_team_member__fk_student_batch')
     serializer_class = SupervisionMeetingSerializer
     branch_lookup_field = 'fk_branch_id'
 
@@ -29,19 +29,19 @@ class SupervisionMeetingMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             return qs.filter(
-                fk_team__members__fk_student_id=s_dto.student_id,
+                fk_team__members__fk_student_id=student.id,
                 fk_team__members__is_deleted=False,
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
-            return qs.filter(fk_team__fk_supervisor_employee_id=emp.employee_id).distinct()
+            return qs.filter(fk_team__fk_supervisor_employee_id=emp.id).distinct()
 
         roles = GPMSAccessControl.get_user_roles(user)
         if GPMSRoleChoices.R05_DEPT_HEAD in roles and GPMSRoleChoices.R04_UNIVERSITY_ADMIN not in roles:

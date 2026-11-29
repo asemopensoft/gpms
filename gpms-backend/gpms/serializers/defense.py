@@ -1,8 +1,7 @@
 """gpms/serializers/defense.py"""
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import DefenseCommittee, DefenseCommitteeMember, DefenseSession
-from gpms.services import UMSDataService
 
 
 class DefenseCommitteeMemberSerializer(GPMSBaseSerializer):
@@ -57,9 +56,7 @@ class DefenseCommitteeSerializer(GPMSBaseSerializer):
         return ''
 
     def get_created_by_name(self, obj):
-        if obj.fk_created_by:
-            return UMSDataService.format_user_name(obj.fk_created_by)
-        return ''
+        return format_user_name(obj.fk_created_by) if obj.fk_created_by else ''
 
 
 class DefenseSessionSerializer(GPMSBaseSerializer):

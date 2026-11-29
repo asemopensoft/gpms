@@ -1,6 +1,6 @@
 """gpms/serializers/content.py"""
 from rest_framework import serializers
-from .base import GPMSBaseSerializer
+from .base import GPMSBaseSerializer, format_user_name
 from gpms.models import (
     FAQCategory,
     FAQ,
@@ -64,10 +64,7 @@ class SystemSettingSerializer(GPMSBaseSerializer):
         read_only_fields = ['updated_by_user_id', 'fk_updated_by']
 
     def get_updated_by_name(self, obj):
-        if obj.fk_updated_by:
-            from gpms.services import UMSDataService
-            return UMSDataService.format_user_name(obj.fk_updated_by)
-        return ''
+        return format_user_name(obj.fk_updated_by) if obj.fk_updated_by else ''
 
     def validate(self, data):
         key = data.get('key', getattr(self.instance, 'key', ''))
@@ -100,10 +97,7 @@ class ContactInquirySerializer(GPMSBaseSerializer):
         return data
 
     def get_replied_by_name(self, obj):
-        if obj.fk_replied_by:
-            from gpms.services import UMSDataService
-            return UMSDataService.format_user_name(obj.fk_replied_by)
-        return ''
+        return format_user_name(obj.fk_replied_by) if obj.fk_replied_by else ''
 
 
 class AuditLogSerializer(GPMSBaseSerializer):
@@ -120,8 +114,7 @@ class AuditLogSerializer(GPMSBaseSerializer):
 
     def get_actor_name(self, obj):
         if obj.fk_actor:
-            from gpms.services import UMSDataService
-            return UMSDataService.format_user_name(obj.fk_actor)
+            return format_user_name(obj.fk_actor)
         if obj.fk_actor_user_id:
             return f"مستخدم #{obj.fk_actor_user_id}"
         return "النظام"

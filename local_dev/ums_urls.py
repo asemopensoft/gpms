@@ -1,10 +1,6 @@
 """
-gpms/dev_ums/urls.py
-مسارات التشغيل المحلي لنظام الجامعات (UMS) مع GPMS.
-- يضمّن جميع أنظمة UMS العاملة (`system_management`, `academic_affairs`, `student_affairs`,
-  `employee_affairs`, `coordinations`, `control`, `exam`, `graduates_affairs`, `d_services`...).
-- يتجاوز فقط الوحدتين الناقصتين في النسخة المحلية من UMS (`postgraduate_studies.config` و`migration_engine.urls`)
-  دون أي تعديل على ملفاتهما، ويوفر بديلاً محلياً لـ `choices/<str:choices>/` لتشغيل شاشات UMS بسلاسة.
+local_dev/ums_urls.py
+مسارات التشغيل المحلي لنظام الجامعات (UMS) مع GPMS (خارج تطبيق gpms الإنتاجي).
 """
 import importlib
 import logging

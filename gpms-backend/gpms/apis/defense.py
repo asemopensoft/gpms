@@ -18,7 +18,7 @@ from gpms.serializers import (
     DefenseCommitteeMemberSerializer,
     DefenseSessionSerializer,
 )
-from gpms.services import DefenseService, UMSDataService
+from gpms.services import DefenseService
 
 
 def _parse_date(val, label='التاريخ'):
@@ -49,7 +49,7 @@ def _parse_time(val, label='الوقت'):
 class DefenseCommitteeMVS(GPMSScopedMVS):
     queryset = DefenseCommittee.objects.filter(
         is_deleted=False
-    ).select_related('fk_team__fk_project', 'fk_branch', 'fk_created_by').prefetch_related('members')
+    ).select_related('fk_team__fk_project', 'fk_branch', 'fk_created_by').prefetch_related('members__fk_employee')
     serializer_class = DefenseCommitteeSerializer
     branch_lookup_field = 'fk_branch_id'
 
@@ -63,21 +63,21 @@ class DefenseCommitteeMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             return qs.filter(
-                fk_team__members__fk_student_id=s_dto.student_id,
+                fk_team__members__fk_student_id=student.id,
                 fk_team__members__is_deleted=False,
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(
-                Q(fk_team__fk_supervisor_employee_id=emp.employee_id)
-                | Q(members__fk_employee_id=emp.employee_id, members__is_deleted=False)
+                Q(fk_team__fk_supervisor_employee_id=emp.id)
+                | Q(members__fk_employee_id=emp.id, members__is_deleted=False)
             ).distinct()
 
         roles = GPMSAccessControl.get_user_roles(user)
@@ -177,7 +177,7 @@ class DefenseSessionMVS(GPMSScopedMVS):
         is_deleted=False
     ).select_related(
         'fk_committee', 'fk_team__fk_project', 'fk_branch'
-    ).prefetch_related('fk_committee__members')
+    ).prefetch_related('fk_committee__members__fk_employee')
     serializer_class = DefenseSessionSerializer
     branch_lookup_field = 'fk_branch_id'
 
@@ -191,21 +191,21 @@ class DefenseSessionMVS(GPMSScopedMVS):
             return qs
 
         if GPMSAccessControl.is_student_user(user):
-            s_dto = UMSDataService.get_student_by_user(user)
-            if not s_dto:
+            student = GPMSAccessControl.get_student_for_user(user)
+            if not student:
                 return qs.none()
             return qs.filter(
-                fk_team__members__fk_student_id=s_dto.student_id,
+                fk_team__members__fk_student_id=student.id,
                 fk_team__members__is_deleted=False,
             ).distinct()
 
         if GPMSAccessControl.is_supervisor_user(user):
-            emp = UMSDataService.get_employee_by_user(user)
+            emp = GPMSAccessControl.get_employee_for_user(user)
             if not emp:
                 return qs.none()
             return qs.filter(
-                Q(fk_team__fk_supervisor_employee_id=emp.employee_id)
-                | Q(fk_committee__members__fk_employee_id=emp.employee_id, fk_committee__members__is_deleted=False)
+                Q(fk_team__fk_supervisor_employee_id=emp.id)
+                | Q(fk_committee__members__fk_employee_id=emp.id, fk_committee__members__is_deleted=False)
             ).distinct()
 
         roles = GPMSAccessControl.get_user_roles(user)
